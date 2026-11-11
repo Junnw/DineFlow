@@ -1,3 +1,8 @@
 <Solution>
-  <Project Path="DineFlow.csproj" />
+  <Project Path="src/DineFlow.Core/DineFlow.Core.csproj" />
+  <Project Path="src/DineFlow.Customer/DineFlow.Customer.csproj" />
+  <Project Path="src/DineFlow.Staff/DineFlow.Staff.csproj" />
+  <Folder Name="/verification/">
+    <Project Path="verification/PortalChecks/PortalChecks.csproj" />
+  </Folder>
 </Solution>

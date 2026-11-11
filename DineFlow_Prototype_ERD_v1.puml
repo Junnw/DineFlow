@@ -1,0 +1,120 @@
+@startuml DineFlow_Prototype_ERD_v1
+title DineFlow prototype ERD v1
+hide circle
+skinparam linetype ortho
+
+package "Branch and access" {
+  entity Branch {
+    * BranchId : int <<PK>>
+    --
+    * Code : string <<UQ>>
+    * Name : string
+    * IsActive : bool
+  }
+  entity StaffAccount {
+    * StaffAccountId : int <<PK>>
+    --
+    * NormalizedEmail : string <<UQ>>
+    * PasswordHash : string
+    * IsActive : bool
+  }
+  entity StaffBranch {
+    * StaffAccountId : int <<PK,FK>>
+    * BranchId : int <<PK,FK>>
+    --
+    * Role : enum
+    * IsActive : bool
+  }
+  entity DiningTable {
+    * DiningTableId : int <<PK>>
+    --
+    * BranchId : int <<FK>>
+    * TableCode : string
+    * IsActive : bool
+  }
+  entity DiningSession {
+    * DiningSessionId : int <<PK>>
+    --
+    * DiningTableId : int <<FK>>
+    * OpenedAtUtc : datetimeoffset
+    ClosedAtUtc : datetimeoffset
+    ClosedByStaffAccountId : int <<FK>>
+  }
+}
+
+package "Branch menu" {
+  entity MenuCategory {
+    * MenuCategoryId : int <<PK>>
+    --
+    * BranchId : int <<FK>>
+    * Name : string
+  }
+  entity MenuItem {
+    * MenuItemId : int <<PK>>
+    --
+    * MenuCategoryId : int <<FK>>
+    * Name : string
+    * PriceMyr : decimal(10,2)
+    PhotoFileName : string
+    * IsAvailable : bool
+  }
+}
+
+package "Checkout and fulfillment" {
+  entity "Order" as CustomerOrder {
+    * OrderId : int <<PK>>
+    --
+    * BranchId : int <<FK>>
+    DiningSessionId : int <<FK>>
+    * OrderNumber : string <<UQ>>
+    * CheckoutRequestId : guid <<UQ>>
+    * OwnerTokenHash : binary(32)
+    * OwnerAccessExpiresAtUtc : datetimeoffset
+    * Mode : enum
+    * FulfillmentStatus : enum
+    * CreatedAtUtc : datetimeoffset
+    ReadyPublishedAtUtc : datetimeoffset
+    HandedOffAtUtc : datetimeoffset
+  }
+  entity OrderLine {
+    * OrderId : int <<PK,FK>>
+    * MenuItemId : int <<PK,FK>>
+    --
+    * Quantity : int
+    * ItemNameSnapshot : string
+    * UnitPriceMyr : decimal(10,2)
+  }
+  entity Payment {
+    * OrderId : int <<PK,FK>>
+    --
+    * ConfirmedByStaffAccountId : int <<FK>>
+    * Method : enum
+    * AmountMyr : decimal(12,2)
+    * ConfirmedAtUtc : datetimeoffset
+  }
+}
+
+Branch ||--o{ StaffBranch : grants access
+StaffAccount ||--o{ StaffBranch : holds
+Branch ||--o{ DiningTable : contains
+DiningTable ||--o{ DiningSession : hosts
+StaffAccount |o--o{ DiningSession : closes
+Branch ||--o{ MenuCategory : offers
+MenuCategory ||--o{ MenuItem : groups
+Branch ||--o{ CustomerOrder : receives
+DiningSession |o--|{ CustomerOrder : groups dine-in orders
+CustomerOrder ||--|{ OrderLine : contains
+MenuItem ||--o{ OrderLine : appears in
+CustomerOrder ||--o| Payment : has confirmed payment
+StaffAccount ||--o{ Payment : confirms
+
+legend
+  * Required field
+  PK = primary key, FK = foreign key, UQ = unique
+  Multiple PK fields in one entity form one composite key.
+  Optional fields have no asterisk.
+  Dine-in requires a session. Takeaway has no session.
+  Checkout saves the order with its lines in one transaction.
+  Session creation saves its first order in the same transaction.
+endlegend
+@enduml

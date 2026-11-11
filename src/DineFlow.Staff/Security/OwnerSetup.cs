@@ -21,6 +21,28 @@ public static class OwnerSetup
         if (!new EmailAddressAttribute().IsValid(email) || email.Length > 254)
             throw new InvalidOperationException("Enter a valid email address.");
         Console.Write("Owner password (15–128 characters): ");
+        var password = ReadPassword();
+        Console.WriteLine();
+        if (password.Length < 15 || password.Length > 128)
+            throw new InvalidOperationException("Password must contain 15–128 characters.");
+        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
+        if (await db.Ownerships.AnyAsync())
+            throw new InvalidOperationException("Ownership has already been initialized.");
+        var owner = new StaffAccount { Email = email };
+        owner.PasswordHash = new PasswordHasher<StaffAccount>().HashPassword(owner, password);
+        db.StaffAccounts.Add(owner);
+        db.Ownerships.Add(new OrganizationOwnership { OwnerStaffAccount = owner });
+        db.AccessAudits.Add(new StaffAccessAudit { Description = "Local operator initialized ownership." });
+        await db.SaveChangesAsync();
+        await transaction.CommitAsync();
+        Console.WriteLine("Owner created. Sign in through the HTTPS staff portal with branch 0.");
+    }
+
+    private static string ReadPassword()
+    {
+        if (Console.IsInputRedirected)
+            return Console.ReadLine() ?? string.Empty;
+
         var password = new StringBuilder();
         while (true)
         {
@@ -32,19 +54,6 @@ public static class OwnerSetup
             }
             else if (!char.IsControl(key.KeyChar)) password.Append(key.KeyChar);
         }
-        Console.WriteLine();
-        if (password.Length < 15 || password.Length > 128)
-            throw new InvalidOperationException("Password must contain 15–128 characters.");
-        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
-        if (await db.Ownerships.AnyAsync())
-            throw new InvalidOperationException("Ownership has already been initialized.");
-        var owner = new StaffAccount { Email = email };
-        owner.PasswordHash = new PasswordHasher<StaffAccount>().HashPassword(owner, password.ToString());
-        db.StaffAccounts.Add(owner);
-        db.Ownerships.Add(new OrganizationOwnership { OwnerStaffAccount = owner });
-        db.AccessAudits.Add(new StaffAccessAudit { Description = "Local operator initialized ownership." });
-        await db.SaveChangesAsync();
-        await transaction.CommitAsync();
-        Console.WriteLine("Owner created. Sign in through the HTTPS staff portal with branch 0.");
+        return password.ToString();
     }
 }

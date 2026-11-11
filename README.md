@@ -1,34 +1,37 @@
 # DineFlow MVC prototype
 
-The protected Staff Portal is available through the HTTPS profile. Follow [staff portal setup](docs/staff-portal.md) for first-owner initialization and invitations. See [weekly progress](docs/weekly-progress.md) and [ERDv2](docs/ERDv2.wsd).
+Open DineFlow.slnx in Visual Studio 2026 with the .NET 10 SDK. Select either web project as the startup project, or configure both as startup projects. Use the named launch profiles to run the sites side by side.
 
-Open `DineFlow.slnx` in Visual Studio 2026. Select the **DineFlow** launch profile and press **Ctrl+F5** to run the walkthrough. The application listens at `http://localhost:5180`.
+| Project | Launch profile | Local address |
+|---|---|---|
+| DineFlow.Customer | DineFlow Customer | http://localhost:5180 |
+| DineFlow.Customer | DineFlow Customer HTTPS | https://localhost:7180 |
+| DineFlow.Staff | DineFlow Staff HTTPS | https://localhost:7181/Staff/Access |
 
-For HTTPS, follow the certificate and launch instructions in [summary.md](summary.md).
-
-You can also run the local walkthrough with the .NET 10 SDK.
+For HTTPS, trust the ASP.NET Core development certificate once with `dotnet dev-certs https --trust`. Run either project from the solution directory in its own PowerShell window.
 
 ```powershell
-dotnet run --project .\DineFlow\DineFlow.csproj
+dotnet run --project src/DineFlow.Customer --launch-profile "DineFlow Customer"
+dotnet run --project src/DineFlow.Staff --launch-profile "DineFlow Staff HTTPS"
 ```
 
-Open http://localhost:5180. The launch profile binds to localhost and enables the Development-only routes. Run the command from the parent workspace.
+The customer host serves the customer and public display screens. The staff host serves the staff portal and owns the staff database connection. DineFlow.Core holds the EF model and existing migrations. For first-owner initialization and deployment configuration, follow [staff portal setup](docs/staff-portal.md).
 
 ## Team boundaries
 
 | Proposed owner | Modules | Working folders |
 |---|---|---|
-| Student A | M01 staff access, M02 branch/table/session operations, M03 menu administration | Areas/Staff/Controllers and Views for Access, Operations and Catalog |
-| Student B | M04–M05 browse and basket, M06 checkout/order control | Areas/Customer, including typed checkout input in Models |
-| Student C | M07–M08 kitchen/handoff, M09 payments/receipts, M10 history | Areas/Staff/Controllers and Views for Fulfillment, Payments and History, plus Areas/Display |
+| Student A | M01 staff access, M02 branch/table/session operations, M03 menu administration | src/DineFlow.Staff/Areas/Staff controllers and views for Access, Operations and Catalog |
+| Student B | M04–M05 browse and basket, M06 checkout/order control | src/DineFlow.Customer/Areas/Customer, including typed checkout input in Models |
+| Student C | M07–M08 kitchen/handoff, M09 payments/receipts, M10 history | src/DineFlow.Staff/Areas/Staff controllers and views for Fulfillment, Payments and History, plus src/DineFlow.Customer/Areas/Display |
 
 Each area follows Controllers, Views/{Controller}/{Action}.cshtml, and Models for area-specific view models when needed. Shared layout, stylesheet, startup, and the future schema require coordination. Keep the shared order and state contracts in a single coordinated change when introducing EF. Each owner can then wire their screens against that contract without duplicating entities. The ownership slots are placeholders.
 
 ## Coding style
 
-Use one C# MVC app with file-scoped namespaces, nullable reference checking, small controller actions, strongly typed Razor forms and tag helpers. This follows P01’s shared layout and P04’s GET/POST and annotated view-model conventions. Checkout demonstrates an anti-forgery-protected POST and server validation. Persisted actions can follow POST, validate, save, and redirect with TempData feedback. Add client-side form validation when wiring the persistent actions.
+Use C# MVC with file-scoped namespaces, nullable reference checking, small controller actions, strongly typed Razor forms and tag helpers. This follows P01’s shared layout and P04’s GET/POST and annotated view-model conventions. Checkout demonstrates an anti-forgery-protected POST and server validation. Persisted actions can follow POST, validate, save, and redirect with TempData feedback. Add client-side form validation when wiring the persistent actions.
 
-P07 informs future manual cookie authentication and branch authorization. P09 informs the future session basket and saving the order and lines together, adapted so checkout issues the number before payment. Adopt a shared Models/DB.cs for the initial annotated EF Core model, with file-based SQL Server Express and code-first migrations. Split entity files as the domain grows. Keep area form models separate from EF entities.
+P07 informs staff manual cookie authentication and branch authorization. P09 informs the future session basket and saving the order and lines together, adapted so checkout issues the number before payment. Extend the annotated EF Core model in DineFlow.Core with SQL Server Express and code-first migrations. Split entity files as the domain grows. Keep area form models separate from EF entities.
 
 ## Database handoff
 

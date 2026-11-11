@@ -1,13 +1,13 @@
 # Staff Portal setup and structure
 
-Open DineFlow.slnx in Visual Studio 2026. Use the DineFlow HTTPS launch profile and visit https://localhost:7180/Staff/Access.
+Open DineFlow.slnx in Visual Studio 2026. Use the DineFlow Staff HTTPS launch profile and visit https://localhost:7181/Staff/Access.
 
-The account database uses SQL Server Express LocalDB, database DineFlowPortal. The default database is shared by the Desktop and workspace copies for the same Windows account. Select one copy for development. You can override ConnectionStrings__Portal to use another database.
+The account database uses SQL Server Express LocalDB, database DineFlowPortal. The Development profile uses the existing LocalDB database for your Windows account. For a published staff host, supply ConnectionStrings__Portal externally and configure HTTPS. Use a distinct staff hostname in deployment because cookies are scoped by hostname, and ports alone do not isolate cookies.
 
-From the project folder, initialize the first Owner once.
+From the solution folder, initialize the first Owner once.
 
 ```powershell
-dotnet run --launch-profile "DineFlow HTTPS" -- --setup-owner
+dotnet run --project src/DineFlow.Staff --launch-profile "DineFlow Staff HTTPS" -- --setup-owner
 ```
 
 This applies the EF code-first migrations and prompts locally for the Owner email and a hidden password of 15–128 characters. The fixed ownership row prevents repeated bootstrap. Start the web application afterward. Owner signs in with branch 0.
@@ -20,8 +20,8 @@ Owner can suspend another account in Ownership after reauthenticating. Suspensio
 
 ## Code responsibilities
 
-- Models/PortalDb.cs defines annotated account, branch membership, ownership, invitation, transfer and audit entities.
-- Migrations contains the generated schema changes.
+- src/DineFlow.Core/Models/PortalDb.cs defines annotated account, branch membership, ownership, invitation, transfer and audit entities.
+- src/DineFlow.Core/Migrations contains the generated schema changes.
 - Security/PortalSecurity.cs validates current database authority and refreshes role claims on each cookie-authenticated request.
 - Security/StaffAreaConvention.cs protects every Staff controller by default and requires HTTPS. Anonymous access is explicitly limited to sign-in, invitation acceptance and access-denied responses.
 - Security/OwnerSetup.cs supplies the operator-only initial setup.
@@ -31,7 +31,7 @@ Owner can suspend another account in Ownership after reauthenticating. Suspensio
 
 The protected portal is recorded as Staff Portal and Delegated Account Management, a proposed additional feature under M01. Tutor acceptance of the marking classification remains pending.
 
-Two deployable MVC hosts remain INCOMPLETE. There is one web host and one solution. The daily progress review tracks that milestone separately.
+The solution builds and publishes the customer and staff hosts independently. Staff authentication, controller discovery and Owner initialization live in DineFlow.Staff. Staff routes and static assets are absent from DineFlow.Customer. Existing staff users sign in again after switching to the staff host because it uses its own Data Protection application name.
 
 ## Remaining operational work
 

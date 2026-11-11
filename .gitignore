@@ -4,3 +4,9 @@ obj/
 *.user
 *.mdf
 *.ldf
+
+artifacts/
+.env
+*.pfx
+*.publishsettings
+appsettings.Local.json

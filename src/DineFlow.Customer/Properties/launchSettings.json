@@ -1,6 +1,6 @@
 {
   "profiles": {
-    "DineFlow": {
+    "DineFlow Customer": {
       "commandName": "Project",
       "launchBrowser": true,
       "applicationUrl": "http://localhost:5180",
@@ -8,7 +8,7 @@
         "ASPNETCORE_ENVIRONMENT": "Development"
       }
     },
-    "DineFlow HTTPS": {
+    "DineFlow Customer HTTPS": {
       "commandName": "Project",
       "launchBrowser": true,
       "applicationUrl": "https://localhost:7180",

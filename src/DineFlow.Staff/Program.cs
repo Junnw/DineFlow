@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.DataProtection;
 using DineFlow.Models;
 using DineFlow.Security;
 using Microsoft.EntityFrameworkCore;
@@ -5,9 +6,15 @@ using System.Threading.RateLimiting;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddControllersWithViews(options => options.Conventions.Add(new StaffAreaConvention()));
-builder.Services.AddDbContext<PortalDb>(options => options.UseSqlServer(
-    builder.Configuration.GetConnectionString("Portal") ??
-    "Server=(localdb)\\MSSQLLocalDB;Database=DineFlowPortal;Integrated Security=true;TrustServerCertificate=true"));
+var connection = builder.Configuration.GetConnectionString("Portal");
+if (string.IsNullOrWhiteSpace(connection))
+{
+    throw new InvalidOperationException("Configure ConnectionStrings:Portal for the staff host.");
+}
+
+builder.Services.AddDbContext<PortalDb>(options => options.UseSqlServer(connection));
+builder.Services.AddDataProtection().SetApplicationName("DineFlow.Staff");
+
 builder.Services.AddScoped<PortalSecurity>();
 builder.Services.AddScoped<StaffCookieEvents>();
 builder.Services.AddAuthentication("StaffCookie").AddCookie("StaffCookie", options =>
@@ -42,16 +49,10 @@ app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
 
-// The staff screens are local design previews until cookie authorization exists.
-if (app.Environment.IsDevelopment())
-{
-    app.UseStaticFiles();
-    app.MapControllerRoute(
-        name: "areas",
-        pattern: "{area:exists}/{controller=Home}/{action=Index}");
-    app.MapControllerRoute(
-        name: "default",
-        pattern: "{controller=Home}/{action=Index}");
-}
-
+app.UseStaticFiles();
+app.MapAreaControllerRoute(
+    name: "staff",
+    areaName: "Staff",
+    pattern: "Staff/{controller=Home}/{action=Index}");
+app.MapGet("/", () => Results.Redirect("/Staff"));
 app.Run();
