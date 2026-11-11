@@ -1,0 +1,24 @@
+@{
+    ViewData["Title"] = "Workflow preview";
+}
+<section class="hero">
+    <p class="eyebrow">Restaurant ordering · Prototype</p>
+    <h1>From menu to handoff.</h1>
+    <p>Walk through ordering, kitchen service, and table-session closure before connecting the database.</p>
+    <a class="button" asp-area="Customer" asp-controller="Browse" asp-action="Index">Start customer walkthrough</a>
+</section>
+<section aria-labelledby="paths">
+    <h2 id="paths">Explore the workflow</h2>
+    <div class="grid">
+        <article class="panel">
+            <p class="eyebrow">01 · Customer</p><h3>Order journey</h3>
+            <p>Branch, menu, basket, and dine-in or takeaway checkout.</p>
+            <a asp-area="Customer" asp-controller="Browse" asp-action="Index">Explore customer screens</a>
+        </article>
+        <article class="panel">
+            <p class="eyebrow">03 · Public</p><h3>Ready board</h3>
+            <p>See the display customers use to check whether an order is ready.</p>
+            <a asp-area="Display" asp-controller="Board" asp-action="Index">Open ready board</a>
+        </article>
+    </div>
+</section>

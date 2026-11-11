@@ -1,0 +1,13 @@
+@{
+    ViewData["Title"] = "Basket";
+}
+<p class="eyebrow">Customer · Step 3</p>
+<h1>Your basket</h1>
+<section class="panel empty">
+    <h2>Your basket is empty</h2>
+    <p>Selected items, quantities, and the MYR subtotal will appear here.</p>
+    <div class="actions">
+        <a asp-action="Menu">Back to menu</a>
+        <a class="button secondary" asp-controller="Checkout" asp-action="Index">Preview checkout</a>
+    </div>
+</section>

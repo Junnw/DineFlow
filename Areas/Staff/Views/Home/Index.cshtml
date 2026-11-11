@@ -1,0 +1,12 @@
+@{ ViewData["Title"] = ViewBag.Portal.Title; }
+<h1>@ViewBag.Portal.Title</h1>
+<p>Welcome, @User.Identity?.Name</p>
+<div class="grid">
+@foreach (string controller in ViewBag.Portal.Controllers)
+{
+    if (controller != "Home")
+    {
+        <article class="panel"><h2><a asp-controller="@controller" asp-action="Index">@controller</a></h2></article>
+    }
+}
+</div>

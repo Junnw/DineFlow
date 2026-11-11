@@ -1,0 +1,6 @@
+@using DineFlow.Areas.Staff.Models
+@{
+    var presentation = PortalPresentation.For(User);
+    ViewBag.Portal = presentation;
+    Layout = "/Areas/Staff/Views/Shared/" + presentation.Layout + ".cshtml";
+}

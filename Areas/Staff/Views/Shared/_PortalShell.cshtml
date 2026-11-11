@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <title>@ViewData["Title"] · DineFlow Portal</title>
+    <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
+</head>
+<body>
+<header class="site-header"><div class="wrap topbar">
+    <span class="brand">DineFlow · @ViewData["PortalTitle"]</span>
+    @if (User.Identity?.IsAuthenticated == true)
+    {
+        <nav aria-label="Staff navigation">
+        @foreach (string controller in ViewBag.Portal.Controllers)
+        {
+            <a asp-area="Staff" asp-controller="@controller" asp-action="Index">@controller</a>
+        }
+        </nav>
+        <a asp-area="Staff" asp-controller="Access" asp-action="Transfer">Accept ownership transfer</a>
+        <form asp-area="Staff" asp-controller="Access" asp-action="Logout" method="post">
+            <button class="button secondary">Sign out</button>
+        </form>
+    }
+</div></header>
+<main class="wrap">
+    @if (TempData["Info"] is string info) { <p role="status">@info</p> }
+    @RenderBody()
+</main>
+</body>
+</html>

@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>@ViewData["Title"] · DineFlow</title>
+    <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
+</head>
+<body>
+    <a class="skip" href="#content">Skip to content</a>
+    <header class="site-header">
+        <div class="wrap topbar">
+            <a class="brand" asp-area="" asp-controller="Home" asp-action="Index">Dine<span>Flow</span></a>
+            <nav aria-label="Main navigation">
+                <a asp-area="Customer" asp-controller="Browse" asp-action="Index">Customer</a>
+                <a asp-area="Display" asp-controller="Board" asp-action="Index">Ready board</a>
+            </nav>
+        </div>
+    </header>
+    <main id="content" class="wrap">@RenderBody()</main>
+    <footer class="wrap footer">DineFlow · Local workflow prototype</footer>
+</body>
+</html>

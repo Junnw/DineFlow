@@ -1,0 +1,16 @@
+@model DineFlow.Areas.Customer.Models.CheckoutVm
+@{
+    ViewData["Title"] = "Checkout mode";
+}
+<p class="eyebrow">Customer · Step 4</p>
+<h1>How will you order?</h1>
+<p>Choose your mode first to see what checkout will require.</p>
+<form asp-action="Index" method="post" class="panel">
+    <fieldset>
+        <legend>Order mode</legend>
+        <label class="choice"><input asp-for="Mode" id="mode-dine-in" type="radio" value="DineIn" /> Dine in at a table</label>
+        <label class="choice"><input asp-for="Mode" id="mode-takeaway" type="radio" value="Takeaway" /> Take away from the branch</label>
+    </fieldset>
+    <p><span asp-validation-for="Mode" role="alert"></span></p>
+    <button class="button" type="submit">Continue preview</button>
+</form>

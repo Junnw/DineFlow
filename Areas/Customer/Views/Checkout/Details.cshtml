@@ -1,0 +1,29 @@
+@using DineFlow.Areas.Customer.Models
+@model CheckoutMode
+@{
+    var dineIn = Model == CheckoutMode.DineIn;
+    ViewData["Title"] = dineIn ? "Dine-in checkout" : "Takeaway checkout";
+}
+<p class="eyebrow">Customer · Step 4</p>
+<h1>@ViewData["Title"]</h1>
+<section class="panel">
+    @if (dineIn)
+    {
+        <h2>Select your table</h2>
+        <label for="table">Table at the selected branch</label>
+        <select id="table" disabled><option>No branch tables available</option></select>
+        <p>Dine-in requires a valid branch table and an open session.</p>
+    }
+    else
+    {
+        <h2>Collect at the branch</h2>
+        <p>Takeaway checkout records the selected branch. Collection follows payment and published readiness.</p>
+    }
+    <h2>Review and place order</h2>
+    <p>Checkout needs a selected branch and a non-empty basket. The order number is issued when the order is saved, before payment.</p>
+    <div class="actions">
+        <button type="button" class="button" disabled>Place order</button>
+        <a asp-action="Index">Change mode</a>
+        <a asp-action="Status">Preview order status</a>
+    </div>
+</section>

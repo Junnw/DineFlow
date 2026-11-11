@@ -1,0 +1,12 @@
+@{
+    ViewData["Title"] = "Branches, tables and sessions";
+}
+<p class="eyebrow">Staff · M02</p>
+<h1>Branches, tables and sessions</h1>
+<p>Review tables and check whether a dining session can close.</p>
+<section class="panel">
+    <h2>Open sessions</h2>
+    <p>No sessions to review. Staff can close a session after every active order is paid, published as ready, and delivered.</p><button class="button" type="button" disabled>Close selected session</button>
+</section>
+<p>Data needed: Branch · DiningTable · DiningSession · Order · Payment</p>
+<p><a asp-controller="Home" asp-action="Index">Back to staff workspace</a></p>

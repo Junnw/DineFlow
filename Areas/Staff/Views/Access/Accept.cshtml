@@ -1,0 +1,14 @@
+@model DineFlow.Areas.Staff.Models.AcceptVm
+@{
+    Layout = "/Areas/Staff/Views/Shared/_PortalShell.cshtml";
+    ViewData["PortalTitle"] = "Join your team";
+    ViewData["Title"] = "Accept invitation";
+}
+<h1>Accept invitation</h1>
+<form method="post" asp-action="Accept" class="panel">
+    <div asp-validation-summary="All" role="alert"></div>
+    <label asp-for="Token">Invitation code</label><input asp-for="Token" autocomplete="off" required />
+    <label asp-for="Email"></label><input asp-for="Email" type="email" required />
+    <label asp-for="Password">Password (15–128 characters)</label><input asp-for="Password" type="password" minlength="15" maxlength="128" required />
+    <button class="button">Accept invitation</button>
+</form>

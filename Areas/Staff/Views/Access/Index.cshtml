@@ -1,0 +1,15 @@
+@model DineFlow.Areas.Staff.Models.LoginVm
+@{
+    Layout = "/Areas/Staff/Views/Shared/_PortalShell.cshtml";
+    ViewData["Title"] = "Staff sign-in";
+    ViewData["PortalTitle"] = "Staff sign-in";
+}
+<h1>Welcome to your workspace</h1>
+<form method="post" asp-action="Index" class="panel">
+    <div asp-validation-summary="All" role="alert"></div>
+    <label asp-for="Email"></label><input asp-for="Email" type="email" autocomplete="username" required />
+    <label asp-for="Password"></label><input asp-for="Password" type="password" autocomplete="current-password" required />
+    <label asp-for="BranchId">Branch number (Owner can use 0)</label><input asp-for="BranchId" min="0" required />
+    <button class="button">Sign in</button>
+</form>
+<p><a asp-action="Accept">Accept a team invitation</a></p>

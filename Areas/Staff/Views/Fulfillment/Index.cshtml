@@ -1,0 +1,12 @@
+@{
+    ViewData["Title"] = "Kitchen and handoff";
+}
+<p class="eyebrow">Staff · M07–M08</p>
+<h1>Kitchen and handoff</h1>
+<p>Track paid orders from preparation through readiness and handoff.</p>
+<section class="panel">
+    <h2>Publish readiness</h2>
+    <p>No orders in the kitchen queue.</p><label for="order-number">Order number</label><input id="order-number" disabled /><div class="actions"><button class="button" type="button" disabled>Publish readiness</button><button class="button secondary" type="button" disabled>Confirm handoff</button></div>
+</section>
+<p>Data needed: Order · OrderLine · Payment</p>
+<p><a asp-controller="Home" asp-action="Index">Back to staff workspace</a></p>

@@ -1,0 +1,12 @@
+@{
+    ViewData["Title"] = "Payments and receipts";
+}
+<p class="eyebrow">Staff · M09</p>
+<h1>Payments and receipts</h1>
+<p>Confirm payment for an existing order before the paid receipt becomes available.</p>
+<section class="panel">
+    <h2>Awaiting payment</h2>
+    <p>No saved orders awaiting payment.</p><button class="button" type="button" disabled>Confirm payment</button>
+</section>
+<p>Data needed: Order · OrderLine · Payment</p>
+<p><a asp-controller="Home" asp-action="Index">Back to staff workspace</a></p>

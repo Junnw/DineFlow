@@ -1,0 +1,22 @@
+@{ ViewData["Title"] = "Account access"; }
+<h1>Account access</h1>
+<form asp-action="Transfer" method="post" class="panel">
+    <h2>Transfer ownership</h2>
+    <p>The recipient signs in and accepts the code within one hour. Your Owner authority ends when they accept.</p>
+    <label for="target">Recipient account number</label><input id="target" name="targetId" type="number" min="1" required />
+    <label for="transfer-password">Your Owner password</label><input id="transfer-password" name="password" type="password" maxlength="128" required />
+    <button class="button">Issue transfer code</button>
+</form>
+@if (ViewBag.TransferToken is string token)
+{
+    <label for="transfer-code">Share privately with the recipient</label>
+    <input id="transfer-code" readonly value="@token" />
+}
+<form asp-action="Suspend" method="post" class="panel">
+    <h2>Suspend account</h2>
+    <label for="account-id">Staff account number</label>
+    <input id="account-id" name="accountId" type="number" min="1" required />
+    <label for="owner-password">Your Owner password</label>
+    <input id="owner-password" name="password" type="password" maxlength="128" autocomplete="current-password" required />
+    <button class="button">Suspend account</button>
+</form>

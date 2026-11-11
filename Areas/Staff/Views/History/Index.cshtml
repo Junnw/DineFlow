@@ -1,0 +1,12 @@
+@{
+    ViewData["Title"] = "Order history";
+}
+<p class="eyebrow">Staff · M10</p>
+<h1>Order history</h1>
+<p>Review branch-scoped orders, payment and handoff status.</p>
+<section class="panel">
+    <h2>Past orders</h2>
+    <p>No order history is available.</p><table><thead><tr><th scope="col">Order</th><th scope="col">Payment</th><th scope="col">Handoff</th></tr></thead><tbody><tr><td colspan="3">No records</td></tr></tbody></table>
+</section>
+<p>Data needed: Order · OrderLine · Payment</p>
+<p><a asp-controller="Home" asp-action="Index">Back to staff workspace</a></p>

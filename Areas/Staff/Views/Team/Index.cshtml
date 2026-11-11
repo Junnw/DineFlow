@@ -1,0 +1,45 @@
+@model DineFlow.Areas.Staff.Models.InviteVm
+@{ ViewData["Title"] = "Invite team member"; }
+<h1>Invite team member</h1>
+<section class="panel">
+    <h2>Branches and accounts</h2>
+    @foreach (DineFlow.Models.Branch branch in ViewBag.Branches)
+    {
+        <p>Branch @branch.Id · @branch.Name</p>
+    }
+    @foreach (DineFlow.Models.StaffBranch membership in ViewBag.Memberships)
+    {
+        <p>Account @membership.StaffAccountId · @membership.StaffAccount.Email · @membership.Role · Branch @membership.BranchId · @(membership.StaffAccount.IsActive ? "Active" : "Suspended")</p>
+    }
+</section>
+@if (User.IsInRole("Owner"))
+{
+    <form method="post" asp-action="AddBranch" class="panel">
+        <h2>Create branch</h2>
+        <label for="branch-name">Branch name</label><input id="branch-name" name="name" maxlength="100" required />
+        <button class="button">Create branch</button>
+    </form>
+}
+<p>Send the recipient the code privately. It expires in 24 hours. An existing account uses its current password when accepting.</p>
+<form method="post" asp-action="Index" class="panel">
+    <div asp-validation-summary="All" role="alert"></div>
+    <label asp-for="Email"></label><input asp-for="Email" type="email" required />
+    <label asp-for="BranchId">Branch number</label><input asp-for="BranchId" min="1" required />
+    <label asp-for="Role"></label><select asp-for="Role">
+        <option value="Staff">Staff</option>
+        @if (User.IsInRole("Owner")) { <option value="Manager">Manager</option> }
+    </select>
+    <button class="button">Create invitation</button>
+</form>
+@if (ViewBag.InvitationToken is string token)
+{
+    <section class="panel"><h2>Invitation created</h2>
+    <p>Invitation number @ViewBag.InvitationId · Branch @Model.BranchId · @Model.Role</p>
+    <label for="invitation-code">Copy this code</label><input id="invitation-code" readonly value="@token" />
+    <a asp-controller="Access" asp-action="Accept">Open invitation acceptance</a></section>
+}
+<form method="post" asp-action="Revoke" class="panel">
+    <h2>Revoke invitation</h2>
+    <label for="invite-id">Invitation number</label><input id="invite-id" name="id" type="number" min="1" required />
+    <button class="button secondary">Revoke</button>
+</form>

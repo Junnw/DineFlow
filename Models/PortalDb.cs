@@ -1,0 +1,83 @@
+using System.ComponentModel.DataAnnotations;
+using System.ComponentModel.DataAnnotations.Schema;
+using Microsoft.EntityFrameworkCore;
+
+namespace DineFlow.Models;
+
+public class PortalDb(DbContextOptions<PortalDb> options) : DbContext(options)
+{
+    public DbSet<StaffAccount> StaffAccounts => Set<StaffAccount>();
+    public DbSet<Branch> Branches => Set<Branch>();
+    public DbSet<StaffBranch> StaffBranches => Set<StaffBranch>();
+    public DbSet<OrganizationOwnership> Ownerships => Set<OrganizationOwnership>();
+    public DbSet<StaffInvitation> Invitations => Set<StaffInvitation>();
+    public DbSet<StaffAccessAudit> AccessAudits => Set<StaffAccessAudit>();
+    public DbSet<OwnershipTransfer> OwnershipTransfers => Set<OwnershipTransfer>();
+}
+
+[Index(nameof(Email), IsUnique = true)]
+public class StaffAccount
+{
+    public int Id { get; set; }
+    [MaxLength(254)] public string Email { get; set; } = "";
+    [MaxLength(500)] public string PasswordHash { get; set; } = "";
+    public bool IsActive { get; set; } = true;
+    public Guid SecurityVersion { get; set; } = Guid.NewGuid();
+}
+public class Branch
+{
+    public int Id { get; set; }
+    [MaxLength(100)] public string Name { get; set; } = "";
+    public bool IsActive { get; set; } = true;
+}
+[PrimaryKey(nameof(StaffAccountId), nameof(BranchId))]
+public class StaffBranch
+{
+    public int StaffAccountId { get; set; }
+    public StaffAccount StaffAccount { get; set; } = null!;
+    public int BranchId { get; set; }
+    public Branch Branch { get; set; } = null!;
+    [MaxLength(20)] public string Role { get; set; } = "Staff";
+    public bool IsActive { get; set; } = true;
+}
+public class OrganizationOwnership
+{
+    [DatabaseGenerated(DatabaseGeneratedOption.None)]
+    public int Id { get; set; } = 1;
+    public int OwnerStaffAccountId { get; set; }
+    public StaffAccount OwnerStaffAccount { get; set; } = null!;
+}
+[Index(nameof(TokenHash), IsUnique = true)]
+public class StaffInvitation
+{
+    public int Id { get; set; }
+    [MaxLength(254)] public string Email { get; set; } = "";
+    [MaxLength(64)] public string TokenHash { get; set; } = "";
+    [MaxLength(20)] public string Role { get; set; } = "Staff";
+    public int BranchId { get; set; }
+    public Branch Branch { get; set; } = null!;
+    public int IssuerId { get; set; }
+    public StaffAccount Issuer { get; set; } = null!;
+    public DateTimeOffset ExpiresAt { get; set; }
+    public DateTimeOffset? ConsumedAt { get; set; }
+    public DateTimeOffset? RevokedAt { get; set; }
+}
+public class StaffAccessAudit
+{
+    public long Id { get; set; }
+    public int? ActorId { get; set; }
+    [MaxLength(500)] public string Description { get; set; } = "";
+    public DateTimeOffset At { get; set; } = DateTimeOffset.UtcNow;
+}
+
+[Index(nameof(TokenHash), IsUnique = true)]
+public class OwnershipTransfer
+{
+    public int Id { get; set; }
+    public int PreviousOwnerId { get; set; }
+    public int TargetId { get; set; }
+    public StaffAccount Target { get; set; } = null!;
+    [MaxLength(64)] public string TokenHash { get; set; } = "";
+    public DateTimeOffset ExpiresAt { get; set; }
+    public DateTimeOffset? ConsumedAt { get; set; }
+}

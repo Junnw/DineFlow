@@ -1,0 +1,134 @@
+@startuml ERDv2
+title DineFlow ERDv2 - Staff Portal and operational design
+hide circle
+skinparam linetype ortho
+entity "StaffAccount" as StaffAccount #DDEEDF {
+  * Id : int <<PK>>
+  * Email : string <<UQ>>
+  * PasswordHash : string
+  * IsActive : bool
+  * SecurityVersion : guid
+}
+entity "Branch" as Branch #DDEEDF {
+  * Id : int <<PK>>
+  * Name : string
+  * IsActive : bool
+}
+entity "StaffBranch" as StaffBranch #DDEEDF {
+  * StaffAccountId : int <<PK,FK>>
+  * BranchId : int <<PK,FK>>
+  * Role : Manager or Staff
+  * IsActive : bool
+}
+entity "OrganizationOwnership" as OrganizationOwnership #DDEEDF {
+  * Id : int <<PK>>
+  * OwnerStaffAccountId : int <<FK>>
+}
+entity "StaffInvitation" as StaffInvitation #DDEEDF {
+  * Id : int <<PK>>
+  * Email : string
+  * TokenHash : string <<UQ>>
+  * Role : Manager or Staff
+  * BranchId : int <<FK>>
+  * IssuerId : int <<FK>>
+  * ExpiresAt : datetimeoffset
+  ConsumedAt : datetimeoffset
+  RevokedAt : datetimeoffset
+}
+entity "OwnershipTransfer" as OwnershipTransfer #DDEEDF {
+  * Id : int <<PK>>
+  * PreviousOwnerId : int (audit snapshot)
+  * TargetId : int <<FK>>
+  * TokenHash : string <<UQ>>
+  * ExpiresAt : datetimeoffset
+  ConsumedAt : datetimeoffset
+}
+entity "StaffAccessAudit" as StaffAccessAudit #DDEEDF {
+  * Id : long <<PK>>
+  ActorId : int (audit snapshot)
+  * Description : string
+  * At : datetimeoffset
+}
+entity "DiningTable" as DiningTable #FFF0CC {
+  * DiningTableId : int <<PK>>
+  * BranchId : int <<FK>>
+  * TableCode : string
+  * IsEnabled : bool
+}
+entity "DiningSession" as DiningSession #FFF0CC {
+  * DiningSessionId : int <<PK>>
+  * DiningTableId : int <<FK>>
+  * OpenedAtUtc : datetimeoffset
+  ClosedAtUtc : datetimeoffset
+  ClosedByStaffAccountId : int <<FK>>
+}
+entity "MenuCategory" as MenuCategory #FFF0CC {
+  * MenuCategoryId : int <<PK>>
+  * BranchId : int <<FK>>
+  * Name : string
+}
+entity "MenuItem" as MenuItem #FFF0CC {
+  * MenuItemId : int <<PK>>
+  * MenuCategoryId : int <<FK>>
+  * Name : string
+  * PriceMyr : decimal(10,2)
+  * IsAvailable : bool
+}
+entity "Order" as CustomerOrder #FFF0CC {
+  * OrderId : int <<PK>>
+  * BranchId : int <<FK>>
+  DiningSessionId : int <<FK>>
+  * OrderNumber : string <<UQ>>
+  * CheckoutRequestId : guid <<UQ>>
+  * OwnerTokenHash : binary(32)
+  * OwnerAccessExpiresAtUtc : datetimeoffset
+  * Mode : DineIn or Takeaway
+  * FulfillmentStatus : enum
+  * CreatedAtUtc : datetimeoffset
+  ReadyPublishedAtUtc : datetimeoffset
+  HandedOffAtUtc : datetimeoffset
+}
+entity "OrderLine" as OrderLine #FFF0CC {
+  * OrderId : int <<PK,FK>>
+  * MenuItemId : int <<PK,FK>>
+  * Quantity : int
+  * ItemNameSnapshot : string
+  * UnitPriceMyr : decimal(10,2)
+}
+entity "Payment" as Payment #FFF0CC {
+  * OrderId : int <<PK,FK>>
+  * ConfirmedByStaffAccountId : int <<FK>>
+  * Method : enum
+  * AmountMyr : decimal(12,2)
+  * ConfirmedAtUtc : datetimeoffset
+}
+StaffAccount ||--o{ StaffBranch
+Branch ||--o{ StaffBranch
+StaffAccount ||--o| OrganizationOwnership : current owner
+StaffAccount ||--o{ StaffInvitation : issues
+Branch ||--o{ StaffInvitation : grants access within
+StaffAccount ||--o{ OwnershipTransfer : intended successor
+Branch ||--o{ DiningTable
+DiningTable ||--o{ DiningSession
+StaffAccount |o--o{ DiningSession : closes
+Branch ||--o{ MenuCategory
+MenuCategory ||--o{ MenuItem
+Branch ||--o{ CustomerOrder
+DiningSession |o--|{ CustomerOrder : dine-in only
+CustomerOrder ||--|{ OrderLine
+MenuItem ||--o{ OrderLine
+CustomerOrder ||--o| Payment
+StaffAccount ||--o{ Payment : confirms
+legend
+  Green entities are implemented in the staff database.
+  Amber entities are the planned operational schema.
+  Composite PK fields resolve staff/branch and order/item many-to-many.
+  Ownership has one fixed row after local initialization.
+  Invitations permit Manager and Staff, scoped to a branch.
+  StaffAccessAudit.ActorId and PreviousOwnerId preserve actor snapshots.
+  Session state derives from closure and its orders.
+  Table occupancy derives from an open session.
+  IsEnabled controls whether a table can be assigned.
+  Payment and readiness publication remain independent of fulfillment.
+endlegend
+@enduml
