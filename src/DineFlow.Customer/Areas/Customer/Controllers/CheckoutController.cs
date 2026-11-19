@@ -18,7 +18,7 @@ public class CheckoutController : Controller
             return View(model);
         }
 
-        return View("Details", model.Mode!.Value);
+        return model.Mode == CheckoutMode.Takeaway ? RedirectToAction("Index", "Takeaway") : View("Details", model.Mode!.Value);
     }
 
     [HttpGet]

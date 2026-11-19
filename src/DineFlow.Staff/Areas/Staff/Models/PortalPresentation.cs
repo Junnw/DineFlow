@@ -19,17 +19,17 @@ public sealed class OwnerPresentation : PortalPresentation
 {
     public override string Layout => "_OwnerLayout";
     public override string Title => "Owner workspace";
-    public override string[] Controllers => ["Home", "Team", "Ownership", "Operations", "Catalog", "Fulfillment", "Payments", "History"];
+    public override string[] Controllers => ["Home", "Team", "Ownership", "Operations", "Catalog", "Fulfillment", "Payments", "History", "Recovery"];
 }
 public sealed class ManagerPresentation : PortalPresentation
 {
     public override string Layout => "_ManagerLayout";
     public override string Title => "Manager workspace";
-    public override string[] Controllers => ["Home", "Team", "Operations", "Catalog", "Fulfillment", "Payments", "History"];
+    public override string[] Controllers => ["Home", "Team", "Operations", "Catalog", "Fulfillment", "Payments", "History", "Recovery"];
 }
 public sealed class StaffPresentation : PortalPresentation
 {
     public override string Layout => "_StaffLayout";
     public override string Title => "Staff workspace";
-    public override string[] Controllers => ["Home", "Fulfillment", "Payments", "History"];
+    public override string[] Controllers => ["Home", "Fulfillment", "Payments", "History", "Recovery"];
 }

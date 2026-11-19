@@ -1,0 +1,3 @@
+@model IEnumerable<DineFlow.Models.Branch>
+<h1>Takeaway</h1>
+<form asp-action="SelectBranch" method="post"><label>Collection branch <select name="bID">@foreach(var b in Model){<option value="@b.BID">@b.Name</option>}</select></label><button>Select branch</button></form>

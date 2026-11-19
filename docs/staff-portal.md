@@ -2,6 +2,12 @@
 
 Open DineFlow.slnx in Visual Studio 2026. Use the DineFlow Staff HTTPS launch profile and visit https://localhost:7181/Staff/Access.
 
+Visual Studio opens the sign-in page when you start the Staff project with that profile. From PowerShell, run the command below from the solution directory and open the sign-in address manually after the server starts.
+
+```powershell
+dotnet run --project src/DineFlow.Staff --launch-profile "DineFlow Staff HTTPS"
+```
+
 The account database uses SQL Server Express LocalDB, database DineFlowPortal. The Development profile uses the existing LocalDB database for your Windows account. For a published staff host, supply ConnectionStrings__Portal externally and configure HTTPS. Use a distinct staff hostname in deployment because cookies are scoped by hostname, and ports alone do not isolate cookies.
 
 From the solution folder, initialize the first Owner once.

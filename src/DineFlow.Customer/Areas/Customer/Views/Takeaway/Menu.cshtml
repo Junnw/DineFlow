@@ -1,0 +1,8 @@
+@model IEnumerable<DineFlow.Checkout.Product>
+@{ var basket=(DineFlow.Checkout.Basket)ViewBag.Basket; }
+<h1>Takeaway menu</h1>
+@foreach(var p in Model){
+<form method="post" asp-action="Quantity"><h2>@p.Name</h2><p>@p.Portion · RM @p.Price.ToString("F2")</p>
+<input type="hidden" name="productId" value="@p.Id"/><label>Quantity (0 removes) <input type="number" name="quantity" min="0" max="2" value="@basket.Items.GetValueOrDefault(p.Id)"/></label><button>Update basket</button></form>
+}
+<form method="post" asp-action="ReviewOrder"><button>Review takeaway order</button></form>

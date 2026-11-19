@@ -1,0 +1,4 @@
+@model Guid
+<h1>Order confirmation pending</h1>
+<p>Check this attempt again or ask branch staff to check your private recovery code.</p>
+<form asp-action="Place" method="post"><input type="hidden" name="id" value="@Model"/><button>Retry this checkout</button></form>

@@ -1,0 +1,3 @@
+<h1>Recover an expired checkout</h1>
+<form asp-action="Lookup" method="post"><label>Private recovery code <input required autocomplete="off" name="code" maxlength="32"/></label><button>Check original attempt</button></form>
+@if(ViewBag.Result is string result){<p role="status">@result</p>}

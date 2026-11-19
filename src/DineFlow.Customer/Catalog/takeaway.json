@@ -1,0 +1,350 @@
+[
+  {
+    "Id": "SG01",
+    "Name": "Egg tart",
+    "Portion": "1 box of 6 egg tarts",
+    "Price": 29.28
+  },
+  {
+    "Id": "SG02",
+    "Name": "Egg tarts, two",
+    "Portion": "1 pack of 2 egg tarts",
+    "Price": 9.81
+  },
+  {
+    "Id": "SG03",
+    "Name": "Polo bun",
+    "Portion": "1 bun",
+    "Price": 8.15
+  },
+  {
+    "Id": "SG04",
+    "Name": "Honey polo",
+    "Portion": "1 bun",
+    "Price": 9.06
+  },
+  {
+    "Id": "R01",
+    "Name": "Signature nasi lemak",
+    "Portion": "1 individual main serving",
+    "Price": 19.17
+  },
+  {
+    "Id": "R02",
+    "Name": "Fried chicken nasi lemak",
+    "Portion": "1 individual main serving",
+    "Price": 16.9
+  },
+  {
+    "Id": "R03",
+    "Name": "Curry chicken nasi lemak",
+    "Portion": "1 individual main serving",
+    "Price": 16.9
+  },
+  {
+    "Id": "R04",
+    "Name": "Rendang chicken nasi lemak",
+    "Portion": "1 individual main serving",
+    "Price": 19.93
+  },
+  {
+    "Id": "R05",
+    "Name": "Chicken rendang biryani",
+    "Portion": "1 individual main serving",
+    "Price": 20.68
+  },
+  {
+    "Id": "MS01",
+    "Name": "Signature mee siam",
+    "Portion": "1 individual main serving",
+    "Price": 19.93
+  },
+  {
+    "Id": "MS02",
+    "Name": "Fried chicken mee siam",
+    "Portion": "1 individual main serving",
+    "Price": 17.66
+  },
+  {
+    "Id": "MS03",
+    "Name": "Curry chicken mee siam",
+    "Portion": "1 individual main serving",
+    "Price": 16.9
+  },
+  {
+    "Id": "MS04",
+    "Name": "Chicken rendang mee siam",
+    "Portion": "1 individual main serving",
+    "Price": 20.68
+  },
+  {
+    "Id": "MS05",
+    "Name": "Beef rendang mee siam",
+    "Portion": "1 individual main serving",
+    "Price": 22.94
+  },
+  {
+    "Id": "T01",
+    "Name": "Coconut kaya toast",
+    "Portion": "1 sandwich (2 slices)",
+    "Price": 4.46
+  },
+  {
+    "Id": "T02",
+    "Name": "Pandan kaya toast",
+    "Portion": "1 sandwich (2 slices)",
+    "Price": 4.46
+  },
+  {
+    "Id": "T03",
+    "Name": "Sugar toast",
+    "Portion": "1 sandwich (2 slices)",
+    "Price": 3.93
+  },
+  {
+    "Id": "T04",
+    "Name": "Peanut toast",
+    "Portion": "1 sandwich (2 slices)",
+    "Price": 9.74
+  },
+  {
+    "Id": "T05",
+    "Name": "Egg mayo toast",
+    "Portion": "1 sandwich (2 slices)",
+    "Price": 8.98
+  },
+  {
+    "Id": "C01",
+    "Name": "Curry chicken rice",
+    "Portion": "1 individual main serving",
+    "Price": 16.9
+  },
+  {
+    "Id": "C02",
+    "Name": "Curry laksa",
+    "Portion": "1 individual main serving",
+    "Price": 16.15
+  },
+  {
+    "Id": "C03",
+    "Name": "Dry curry mee pok",
+    "Portion": "1 individual main serving",
+    "Price": 16.9
+  },
+  {
+    "Id": "C04",
+    "Name": "Curry chicken toast",
+    "Portion": "1 serving of toast with chicken curry",
+    "Price": 13.89
+  },
+  {
+    "Id": "N01",
+    "Name": "Char kuey teow",
+    "Portion": "1 individual main serving",
+    "Price": 18.42
+  },
+  {
+    "Id": "N02",
+    "Name": "Chicken hor fun",
+    "Portion": "1 individual main serving",
+    "Price": 16.9
+  },
+  {
+    "Id": "N03",
+    "Name": "Prawn noodles",
+    "Portion": "1 individual main serving",
+    "Price": 22.19
+  },
+  {
+    "Id": "N04",
+    "Name": "Mamak noodles",
+    "Portion": "1 individual main serving",
+    "Price": 16.9
+  },
+  {
+    "Id": "N05",
+    "Name": "Mee rebus",
+    "Portion": "1 individual main serving",
+    "Price": 16.15
+  },
+  {
+    "Id": "KH01",
+    "Name": "Signature mee hoon",
+    "Portion": "1 individual main serving",
+    "Price": 18.42
+  },
+  {
+    "Id": "KH02",
+    "Name": "Fried chicken mee hoon",
+    "Portion": "1 individual main serving",
+    "Price": 16.15
+  },
+  {
+    "Id": "KH03",
+    "Name": "Curry chicken mee hoon",
+    "Portion": "1 individual main serving",
+    "Price": 16.9
+  },
+  {
+    "Id": "KH04",
+    "Name": "Chicken rendang mee hoon",
+    "Portion": "1 individual main serving",
+    "Price": 19.17
+  },
+  {
+    "Id": "KH05",
+    "Name": "Beef rendang mee hoon",
+    "Portion": "1 individual main serving",
+    "Price": 21.43
+  },
+  {
+    "Id": "V01",
+    "Name": "Vegetarian mince rice",
+    "Portion": "1 individual main serving",
+    "Price": 17.66
+  },
+  {
+    "Id": "V02",
+    "Name": "Vegetarian laksa",
+    "Portion": "1 individual main serving",
+    "Price": 21.43
+  },
+  {
+    "Id": "V03",
+    "Name": "Vegetarian sambal fish rice",
+    "Portion": "1 individual main serving",
+    "Price": 21.43
+  },
+  {
+    "Id": "V04",
+    "Name": "Vegetarian curry fish rice",
+    "Portion": "1 individual main serving",
+    "Price": 21.43
+  },
+  {
+    "Id": "V05",
+    "Name": "Vegetarian rendang chicken rice",
+    "Portion": "1 individual main serving",
+    "Price": 21.43
+  },
+  {
+    "Id": "S01",
+    "Name": "Soft-boiled eggs",
+    "Portion": "1 serving of 2 eggs",
+    "Price": 4
+  },
+  {
+    "Id": "S02",
+    "Name": "Fried chicken",
+    "Portion": "1 side serving",
+    "Price": 13.89
+  },
+  {
+    "Id": "S03",
+    "Name": "Curry fish balls",
+    "Portion": "1 serving of 5 fish balls",
+    "Price": 8.22
+  },
+  {
+    "Id": "S04",
+    "Name": "Fruit rojak",
+    "Portion": "1 side serving",
+    "Price": 15.4
+  },
+  {
+    "Id": "S05",
+    "Name": "Chicken rendang",
+    "Portion": "1 side serving",
+    "Price": 14.64
+  },
+  {
+    "Id": "M01",
+    "Name": "Mango ice",
+    "Portion": "1 dessert cup",
+    "Price": 20.3
+  },
+  {
+    "Id": "M02",
+    "Name": "Mango pomelo",
+    "Portion": "1 dessert cup",
+    "Price": 15.02
+  },
+  {
+    "Id": "M03",
+    "Name": "Mango pomelo ice cream",
+    "Portion": "1 dessert cup",
+    "Price": 17.28
+  },
+  {
+    "Id": "M04",
+    "Name": "Mango sago",
+    "Portion": "1 dessert cup",
+    "Price": 12.75
+  },
+  {
+    "Id": "M05",
+    "Name": "Mango sago grass jelly",
+    "Portion": "1 dessert cup",
+    "Price": 15.02
+  },
+  {
+    "Id": "DS01",
+    "Name": "Snow swallow peach gum",
+    "Portion": "1 bowl",
+    "Price": 12.75
+  },
+  {
+    "Id": "DS02",
+    "Name": "Peach gum snow fungus",
+    "Portion": "1 bowl",
+    "Price": 12
+  },
+  {
+    "Id": "DS03",
+    "Name": "Longan sea coconut",
+    "Portion": "1 bowl",
+    "Price": 11.25
+  },
+  {
+    "Id": "DS04",
+    "Name": "Black rice tang yuan",
+    "Portion": "1 bowl",
+    "Price": 9.74
+  },
+  {
+    "Id": "DS05",
+    "Name": "Red bean tang yuan",
+    "Portion": "1 bowl",
+    "Price": 9.74
+  },
+  {
+    "Id": "D01",
+    "Name": "Kopi",
+    "Portion": "1 regular cup (250 mL)",
+    "Price": 5.66
+  },
+  {
+    "Id": "D02",
+    "Name": "Kopi O",
+    "Portion": "1 regular cup (250 mL)",
+    "Price": 5.66
+  },
+  {
+    "Id": "D03",
+    "Name": "Kopi C",
+    "Portion": "1 regular cup (250 mL)",
+    "Price": 5.89
+  },
+  {
+    "Id": "D04",
+    "Name": "Milk tea",
+    "Portion": "1 regular cup (250 mL)",
+    "Price": 5.66
+  },
+  {
+    "Id": "D05",
+    "Name": "Hainanese cham",
+    "Portion": "1 regular cup (250 mL)",
+    "Price": 5.58
+  }
+]

@@ -3,6 +3,7 @@
     "DineFlow Staff HTTPS": {
       "commandName": "Project",
       "launchBrowser": true,
+      "launchUrl": "Staff/Access",
       "applicationUrl": "https://localhost:7181",
       "environmentVariables": {
         "ASPNETCORE_ENVIRONMENT": "Development"

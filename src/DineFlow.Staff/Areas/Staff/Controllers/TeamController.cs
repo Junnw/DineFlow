@@ -36,18 +36,6 @@ public class TeamController(PortalDb db, PortalSecurity security) : Controller
             .Where(m => branchIds.Contains(m.BranchId)).ToListAsync();
     }
 
-    [HttpPost, Authorize(Roles = "Owner")]
-    public async Task<IActionResult> AddBranch(string name)
-    {
-        name = name?.Trim() ?? "";
-        if (name.Length is < 1 or > 100) return BadRequest("Enter a branch name of 1–100 characters.");
-        var branch = new Branch { Name = name };
-        db.Branches.Add(branch);
-        await db.SaveChangesAsync();
-        TempData["Info"] = $"Branch created. Use branch number {branch.Id} in invitations.";
-        return RedirectToAction(nameof(Index));
-    }
-
     [HttpPost]
     public async Task<IActionResult> Index(InviteVm model)
     {

@@ -6,6 +6,16 @@ namespace DineFlow.Models;
 
 public class PortalDb(DbContextOptions<PortalDb> options) : DbContext(options)
 {
+    public DbSet<CheckoutAttempt> CheckoutAttempts => Set<CheckoutAttempt>();
+    public DbSet<Order> Orders => Set<Order>();
+    public DbSet<OrderLine> OrderLines => Set<OrderLine>();
+    protected override void OnModelCreating(ModelBuilder builder)
+    {
+        builder.Entity<OrderLine>().ToTable(t => t.HasCheckConstraint("CK_OrderLines_Quantity", "[Quantity] BETWEEN 1 AND 2"));
+        builder.Entity<Order>().HasOne(o => o.Attempt).WithOne().HasForeignKey<Order>(o => o.AttemptId).OnDelete(DeleteBehavior.Restrict);
+        builder.Entity<CheckoutAttempt>().HasOne(a => a.Branch).WithMany().HasForeignKey(a => a.BranchId).OnDelete(DeleteBehavior.Restrict);
+    }
+
     public DbSet<StaffAccount> StaffAccounts => Set<StaffAccount>();
     public DbSet<Branch> Branches => Set<Branch>();
     public DbSet<StaffBranch> StaffBranches => Set<StaffBranch>();
@@ -24,8 +34,10 @@ public class StaffAccount
     public bool IsActive { get; set; } = true;
     public Guid SecurityVersion { get; set; } = Guid.NewGuid();
 }
+[Index(nameof(BID), IsUnique = true)]
 public class Branch
 {
+    [Column("bID"), MaxLength(8)] public string BID { get; set; } = "";
     public int Id { get; set; }
     [MaxLength(100)] public string Name { get; set; } = "";
     public bool IsActive { get; set; } = true;

@@ -33,9 +33,9 @@ try
     var owner = await db.StaffAccounts.SingleAsync();
     var manager = Account("manager@example.invalid");
     var staff = Account("staff@example.invalid");
-    var branch = new Branch { Name = "Isolated verification branch" };
-    var otherBranch = new Branch { Name = "Other verification branch" };
-    db.AddRange(manager, staff, branch, otherBranch);
+    var branch = await db.Branches.SingleAsync(b => b.BID == "bID1");
+    var otherBranch = await db.Branches.SingleAsync(b => b.BID == "bID2");
+    db.AddRange(manager, staff);
     db.StaffBranches.AddRange(
         new StaffBranch { StaffAccount = manager, Branch = branch, Role = "Manager" },
         new StaffBranch { StaffAccount = staff, Branch = branch, Role = "Staff" });

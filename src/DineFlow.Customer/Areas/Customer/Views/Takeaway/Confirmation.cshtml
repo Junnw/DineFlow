@@ -1,0 +1,3 @@
+@model DineFlow.Models.Order
+<h1>Order OD-@Model.Id</h1><p>Awaiting payment · RM @Model.Total.ToString("F2")</p>
+<a asp-action="Index">Start another takeaway order</a>

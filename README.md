@@ -8,7 +8,7 @@ Open DineFlow.slnx in Visual Studio 2026 with the .NET 10 SDK. Select either web
 | DineFlow.Customer | DineFlow Customer HTTPS | https://localhost:7180 |
 | DineFlow.Staff | DineFlow Staff HTTPS | https://localhost:7181/Staff/Access |
 
-For HTTPS, trust the ASP.NET Core development certificate once with `dotnet dev-certs https --trust`. Run either project from the solution directory in its own PowerShell window.
+For HTTPS, trust the ASP.NET Core development certificate once with `dotnet dev-certs https --trust`. Visual Studio uses the launch profile to open a browser. If you run either command below from PowerShell, open the corresponding address in the table after the console prints `Now listening on`.
 
 ```powershell
 dotnet run --project src/DineFlow.Customer --launch-profile "DineFlow Customer"
@@ -16,6 +16,8 @@ dotnet run --project src/DineFlow.Staff --launch-profile "DineFlow Staff HTTPS"
 ```
 
 The customer host serves the customer and public display screens. The staff host serves the staff portal and owns the staff database connection. DineFlow.Core holds the EF model and existing migrations. For first-owner initialization and deployment configuration, follow [staff portal setup](docs/staff-portal.md).
+
+The solution file stays at the repository root. The three project folders are siblings under `src/`, and `verification/` and `docs/` stay at the root. When running the Staff project locally, the expected content root is `src/DineFlow.Staff`, where that host reads its configuration and finds its web assets.
 
 ## Team boundaries
 
