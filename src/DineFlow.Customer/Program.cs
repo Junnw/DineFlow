@@ -8,7 +8,7 @@ builder.Services.AddDbContext<PortalDb>(o => o.UseSqlServer(builder.Configuratio
 builder.Services.AddDistributedMemoryCache();
 builder.Services.AddSession(o => { o.Cookie.Name = "__Host-DineFlowBasket"; o.Cookie.SecurePolicy = CookieSecurePolicy.Always; o.IdleTimeout = TimeSpan.FromHours(5); });
 builder.Services.AddDataProtection();
-builder.Services.AddSingleton<MenuCatalog>();
+builder.Services.AddScoped<MenuCatalog>();
 var app = builder.Build();
 app.UseHttpsRedirection();
 app.UseSession();

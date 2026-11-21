@@ -1,0 +1,6 @@
+@model DineFlow.Areas.Staff.Models.ProductFormVm
+<h1>Create product</h1>
+<p>Visible at all active branches when saved.</p>
+<form method="post" asp-action="Create" asp-route-id="@Context.Request.Query["id"]">
+<partial name="_ProductFields" model="Model"/>
+<button>Save product</button> <a asp-action="Index">Cancel</a></form>

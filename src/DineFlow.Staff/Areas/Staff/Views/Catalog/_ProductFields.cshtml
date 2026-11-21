@@ -1,0 +1,12 @@
+@model DineFlow.Areas.Staff.Models.ProductFormVm
+<div asp-validation-summary="ModelOnly"></div>
+<div><label asp-for="CategoryCode">Category code</label><select asp-for="CategoryCode">@foreach(var category in DineFlow.Areas.Staff.Models.ProductFormVm.Categories){<option value="@category">@category</option>}</select><span asp-validation-for="CategoryCode"></span></div>
+<div><label asp-for="NameEn">English name</label><input asp-for="NameEn"/><span asp-validation-for="NameEn"></span></div>
+<div><label asp-for="NameMs">Malay name</label><input asp-for="NameMs"/><span asp-validation-for="NameMs"></span></div>
+<div><label asp-for="NameZhHans">Chinese name</label><input asp-for="NameZhHans"/><span asp-validation-for="NameZhHans"></span></div>
+<div><label asp-for="DescriptionEn">English description</label><input asp-for="DescriptionEn"/><span asp-validation-for="DescriptionEn"></span></div>
+<div><label asp-for="DescriptionMs">Malay description</label><input asp-for="DescriptionMs"/><span asp-validation-for="DescriptionMs"></span></div>
+<div><label asp-for="DescriptionZhHans">Chinese description</label><input asp-for="DescriptionZhHans"/><span asp-validation-for="DescriptionZhHans"></span></div>
+<div><label asp-for="Portion">Selling portion</label><input asp-for="Portion"/><span asp-validation-for="Portion"></span></div>
+<div><label asp-for="UnitsPerPack">Units per pack</label><input asp-for="UnitsPerPack"/><span asp-validation-for="UnitsPerPack"></span></div>
+<div><label asp-for="PriceMyr">Price (MYR)</label><input asp-for="PriceMyr" step="0.01"/><span asp-validation-for="PriceMyr"></span></div>

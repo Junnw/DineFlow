@@ -1,0 +1,3 @@
+@model DineFlow.Models.CatalogProduct
+<h1>Delete @Model.NameEn?</h1><p>@Model.Portion · RM @Model.PriceMyr.ToString("F2")</p>
+<form asp-action="Delete" method="post"><input type="hidden" name="id" value="@Model.Id"/><button>Confirm deletion</button> <a asp-action="Index">Cancel</a></form>

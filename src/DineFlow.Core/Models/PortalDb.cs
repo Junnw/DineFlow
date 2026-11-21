@@ -6,11 +6,16 @@ namespace DineFlow.Models;
 
 public class PortalDb(DbContextOptions<PortalDb> options) : DbContext(options)
 {
+    public DbSet<CatalogProduct> Products => Set<CatalogProduct>();
+    public DbSet<BranchHiddenProduct> BranchHiddenProducts => Set<BranchHiddenProduct>();
     public DbSet<CheckoutAttempt> CheckoutAttempts => Set<CheckoutAttempt>();
     public DbSet<Order> Orders => Set<Order>();
     public DbSet<OrderLine> OrderLines => Set<OrderLine>();
     protected override void OnModelCreating(ModelBuilder builder)
     {
+        builder.Entity<CatalogProduct>().ToTable(t => { t.HasCheckConstraint("CK_Product_Price", "[PriceMyr] > 0"); t.HasCheckConstraint("CK_Product_Units", "[UnitsPerPack] >= 1"); });
+        builder.Entity<OrderLine>().HasOne<CatalogProduct>().WithMany().HasForeignKey(l => l.ProductId).OnDelete(DeleteBehavior.Restrict);
+        builder.Entity<BranchHiddenProduct>().HasOne(h => h.Branch).WithMany().HasForeignKey(h => h.BranchId).OnDelete(DeleteBehavior.Restrict);
         builder.Entity<OrderLine>().ToTable(t => t.HasCheckConstraint("CK_OrderLines_Quantity", "[Quantity] BETWEEN 1 AND 2"));
         builder.Entity<Order>().HasOne(o => o.Attempt).WithOne().HasForeignKey<Order>(o => o.AttemptId).OnDelete(DeleteBehavior.Restrict);
         builder.Entity<CheckoutAttempt>().HasOne(a => a.Branch).WithMany().HasForeignKey(a => a.BranchId).OnDelete(DeleteBehavior.Restrict);

@@ -1,12 +1,13 @@
-@{
-    ViewData["Title"] = "Menu administration";
-}
-<p class="eyebrow">Staff · M03</p>
-<h1>Menu administration</h1>
-<p>Maintain the selected branch’s categories, prices, availability and photos.</p>
-<section class="panel">
-    <h2>Menu items</h2>
-    <p>No menu records to manage.</p><button class="button" type="button" disabled>Add menu item</button>
-</section>
-<p>Data needed: Branch · MenuCategory · MenuItem</p>
-<p><a asp-controller="Home" asp-action="Index">Back to staff workspace</a></p>
+@model DineFlow.Areas.Staff.Models.CatalogList
+<h1>Product catalog</h1>
+<a asp-action="Create">Add product</a>
+<form method="get"><label>Inspect branch <select name="branchId">
+@foreach(var b in Model.Branches){<option value="@b.Id" selected="@(Model.Selected==b.Id)">@b.Name</option>}
+</select></label><button>View branch</button></form>
+@foreach(var p in Model.Products){
+<section class="panel"><h2>@p.NameEn</h2><p>@p.Portion · RM @p.PriceMyr.ToString("F2")</p>
+<a asp-action="Edit" asp-route-id="@p.Id">Edit</a> <a asp-action="Delete" asp-route-id="@p.Id">Delete</a>
+@if(Model.Selected.HasValue){
+<form method="post" asp-action="SetVisibility"><input type="hidden" name="id" value="@p.Id"/><input type="hidden" name="branchId" value="@Model.Selected"/>
+<input type="hidden" name="visible" value="@Model.Hidden.Contains(p.Id).ToString()"/><button>@(Model.Hidden.Contains(p.Id)?"Show at branch":"Hide at branch")</button></form>}
+</section>}

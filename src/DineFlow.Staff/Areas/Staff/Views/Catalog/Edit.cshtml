@@ -1,0 +1,6 @@
+@model DineFlow.Areas.Staff.Models.ProductFormVm
+<h1>Edit product</h1>
+
+<form method="post" asp-action="Edit" asp-route-id="@Context.Request.Query["id"]">
+<partial name="_ProductFields" model="Model"/>
+<button>Save product</button> <a asp-action="Index">Cancel</a></form>

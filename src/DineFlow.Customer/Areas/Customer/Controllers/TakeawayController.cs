@@ -28,7 +28,7 @@ public class TakeawayController(PortalDb db, MenuCatalog catalog, IDataProtectio
     Basket? Current => JsonSerializer.Deserialize<Basket>(HttpContext.Session.GetString("basket") ?? "null");
     void Save(Basket b) => HttpContext.Session.SetString("basket",JsonSerializer.Serialize(b));
     static string Recovery(Guest g, Guid revision) => Convert.ToHexString(HMACSHA256.HashData(Convert.FromHexString(g.Secret), revision.ToByteArray()))[..32];
-    static string Fingerprint(Basket b) => Hash(JsonSerializer.Serialize(new { b.Branch, Version = MenuCatalog.Version, Items=b.Items.OrderBy(k=>k.Key,StringComparer.Ordinal) }));
+    static string Fingerprint(Basket b, string version) => Hash(JsonSerializer.Serialize(new { b.Branch, Version = version, Items=b.Items.OrderBy(k=>k.Key,StringComparer.Ordinal) }));
     public async Task<IActionResult> Index() => View(await db.Branches.Where(b=>b.IsActive).OrderBy(b=>b.BID).ToListAsync());
     [HttpPost]
     public async Task<IActionResult> SelectBranch(string bID)
@@ -41,40 +41,53 @@ public class TakeawayController(PortalDb db, MenuCatalog catalog, IDataProtectio
         Save(new Basket(bID,Guid.NewGuid(),new()));
         return RedirectToAction(nameof(Menu));
     }
-    public IActionResult Menu() {
+    public async Task<IActionResult> Menu() {
         if (Visitor() is null || Current is null) return RedirectToAction(nameof(Index));
         ViewBag.Basket=Current;
-        return View(catalog.Products.Values);
+        var products = await catalog.Read(Current.Branch, Request);
+        return View(products.Values);
     }
     [HttpPost]
-    public IActionResult Quantity(string productId,int quantity)
+    public async Task<IActionResult> Quantity(string productId,int quantity)
     {
         var b=Current;
         if (Visitor() is null || b is null) return Unauthorized();
-        if (!ModelState.IsValid || !catalog.Products.ContainsKey(productId) || quantity is <0 or >2) return BadRequest("Choose 1 or 2, or 0 to remove.");
+        if (!ModelState.IsValid || (quantity != 0 && !(await catalog.Read(b.Branch, Request)).ContainsKey(productId)) || quantity is <0 or >2) return BadRequest("Choose 1 or 2, or 0 to remove.");
         if (b.Items.GetValueOrDefault(productId)!=quantity) {
             if(quantity==0) b.Items.Remove(productId); else b.Items[productId]=quantity;
             Save(b with {Revision=Guid.NewGuid()});
         }
         return RedirectToAction(nameof(Menu));
     }
-    List<OrderLine> Lines(Basket b) => b.Items.Select(k=> {
-        var p=catalog.Products[k.Key];
+    static List<OrderLine> Lines(Basket b, Dictionary<string,Product> products) => b.Items.Select(k=> {
+        var p=products[k.Key];
         return new OrderLine { ProductId=p.Id,Name=p.Name,Portion=p.Portion,UnitPrice=p.Price,Quantity=k.Value };
     }).ToList();
-    bool Valid(Basket b) => b.Items.Count>0 && b.Items.All(k=>catalog.Products.ContainsKey(k.Key) && k.Value is 1 or 2);
+    static bool Valid(Basket b, Dictionary<string,Product> products) => b.Items.Count>0 && b.Items.All(k=>products.ContainsKey(k.Key) && k.Value is 1 or 2);
     [HttpPost]
     public async Task<IActionResult> ReviewOrder()
     {
         var g=Visitor(); var b=Current;
         if(g is null || b is null) return Unauthorized();
         var branch=await db.Branches.SingleOrDefaultAsync(x=>x.BID==b.Branch && x.IsActive);
-        if(branch is null || !Valid(b)) return BadRequest("Choose a branch and at least one item.");
-        var code=Recovery(g,b.Revision);
+        var products = await catalog.Read(b.Branch, Request);
+        if(branch is null || !Valid(b,products)) return BadRequest("Choose a branch and at least one item.");
+        var version = MenuCatalog.Version(b,products);
         var owner=Hash(g.Secret);
         var attempt=await db.CheckoutAttempts.SingleOrDefaultAsync(a=>a.Id==b.Revision);
+        if (attempt is not null && attempt.GuestHash==owner && attempt.State==AttemptState.Committed)
+            return RedirectToAction(nameof(Confirmation),new {id=attempt.Id});
+        if (attempt is not null && attempt.GuestHash==owner && attempt.CatalogVersion!=version)
+        {
+            // Concurrent reviews of the same price change converge on one checkout attempt.
+            var next = SHA256.HashData(Encoding.UTF8.GetBytes($"{b.Revision:N}:{version}"));
+            b = b with { Revision=new Guid(next.AsSpan(0,16)) };
+            Save(b);
+            attempt=null;
+        }
+        var code=Recovery(g,b.Revision);
         if(attempt is null) {
-            attempt=new CheckoutAttempt {Id=b.Revision, Revision=b.Revision, GuestHash=owner,BranchId=branch.Id,RequestHash=Fingerprint(b),RecoveryHash=Hash(code),CatalogVersion=MenuCatalog.Version,CreatedAtUtc=DateTimeOffset.UtcNow,GuestExpiresAtUtc=g.Expires};
+            attempt=new CheckoutAttempt {Id=b.Revision, Revision=b.Revision, GuestHash=owner,BranchId=branch.Id,RequestHash=Fingerprint(b,version),RecoveryHash=Hash(code),CatalogVersion=version,CreatedAtUtc=DateTimeOffset.UtcNow,GuestExpiresAtUtc=g.Expires};
             db.Add(attempt);
             try {await db.SaveChangesAsync();} catch(DbUpdateException) {
                 db.ChangeTracker.Clear();
@@ -82,21 +95,25 @@ public class TakeawayController(PortalDb db, MenuCatalog catalog, IDataProtectio
                 if(attempt is null) throw;
             }
         }
-        if(attempt.GuestHash!=owner || attempt.RequestHash!=Fingerprint(b)) return Conflict();
-        return View(new Review(attempt.Id,code,Lines(b)));
+        if(attempt.GuestHash!=owner || attempt.RequestHash!=Fingerprint(b,version)) return Conflict();
+        return View(new Review(attempt.Id,code,Lines(b,products)));
     }
     [HttpPost]
     public async Task<IActionResult> Place(Guid id)
     {
         var g=Visitor();
         if(g is null) return Unauthorized("Guest access expired. Take your recovery code to branch staff.");
-        await using var tx=await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted);
+        await using var tx=await db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
         var a=await db.CheckoutAttempts.FromSqlInterpolated($"SELECT * FROM checkoutattempt_dup WITH (UPDLOCK,HOLDLOCK) WHERE Id={id}").SingleOrDefaultAsync();
         if(a is null || a.GuestHash!=Hash(g.Secret) || DateTimeOffset.UtcNow>=a.GuestExpiresAtUtc) return Unauthorized();
         if(a.State==AttemptState.Committed) return RedirectToAction(nameof(Confirmation),new {id});
         var b=Current;
-        if(a.State!=AttemptState.Open || b is null || b.Revision!=a.Revision || !Valid(b) || a.RequestHash!=Fingerprint(b) || !await db.Branches.AnyAsync(x=>x.Id==a.BranchId && x.BID==b.Branch && x.IsActive)) return Conflict("Review your current basket.");
-        var lines=Lines(b);
+        if (b is null) return Conflict("Review your current basket.");
+        var products = await catalog.Read(b.Branch, Request);
+        if (!Valid(b,products)) return Conflict("An item is unavailable. Update your basket before ordering.");
+        var version = MenuCatalog.Version(b,products);
+        if(a.State!=AttemptState.Open || b.Revision!=a.Revision || a.RequestHash!=Fingerprint(b,version) || !await db.Branches.AnyAsync(x=>x.Id==a.BranchId && x.BID==b.Branch && x.IsActive)) return Conflict("Review your current basket.");
+        var lines=Lines(b,products);
         var order=new Order {AttemptId=id,CreatedAtUtc=DateTimeOffset.UtcNow,Lines=lines,Total=lines.Sum(l=>l.UnitPrice*l.Quantity)};
         db.Orders.Add(order); a.State=AttemptState.Committed;
         try {
