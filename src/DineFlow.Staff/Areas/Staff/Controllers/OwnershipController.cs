@@ -1,3 +1,4 @@
+using DineFlow.Security;
 using System.Data;
 using System.Security.Claims;
 using System.Security.Cryptography;
@@ -23,6 +24,7 @@ public class OwnershipController(PortalDb db) : Controller
         if (string.IsNullOrEmpty(password) || password.Length > 128) return BadRequest();
         var actorId = int.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
         await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
+        await ManagerAssignments.Lock(db);
         var ownership = await db.Ownerships.SingleAsync();
         if (ownership.OwnerStaffAccountId != actorId) return Forbid("StaffCookie");
         var actor = await db.StaffAccounts.SingleAsync(a => a.Id == actorId && a.IsActive);
@@ -52,6 +54,7 @@ public class OwnershipController(PortalDb db) : Controller
         if (string.IsNullOrEmpty(password) || password.Length > 128) return BadRequest();
         var actorId = int.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
         await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
+        await ManagerAssignments.Lock(db);
         var ownership = await db.Ownerships.SingleAsync();
         if (ownership.OwnerStaffAccountId != actorId) return Forbid("StaffCookie");
         var actor = await db.StaffAccounts.SingleAsync(a => a.Id == actorId && a.IsActive);
@@ -60,6 +63,7 @@ public class OwnershipController(PortalDb db) : Controller
         if (accountId == ownership.OwnerStaffAccountId) return BadRequest("The current Owner must remain active.");
         var target = await db.StaffAccounts.SingleOrDefaultAsync(a => a.Id == accountId);
         if (target is null) return NotFound();
+        await db.StaffBranches.Where(m=>m.StaffAccountId==target.Id && m.Role=="Manager" && m.IsActive).ExecuteUpdateAsync(s=>s.SetProperty(m=>m.IsActive,false));
         target.IsActive = false;
         target.SecurityVersion = Guid.NewGuid();
         db.AccessAudits.Add(new StaffAccessAudit { ActorId = actorId, Description = $"Suspended account {accountId}" });

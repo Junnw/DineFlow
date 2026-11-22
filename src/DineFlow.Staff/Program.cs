@@ -30,6 +30,7 @@ builder.Services.AddAuthentication("StaffCookie").AddCookie("StaffCookie", optio
     options.EventsType = typeof(StaffCookieEvents);
 });
 builder.Services.AddAuthorization();
+builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = 429;

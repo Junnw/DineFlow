@@ -79,6 +79,8 @@ try
     Check((await ownerClient.GetAsync("/Staff")).Headers.Location?.ToString().Contains("Catalog")==true,"Owner lands on Catalog");
     Check((await managerClient.GetStringAsync("/Staff")).Contains("Manager workspace"),"Manager landing");
     Check((await staffClient.GetAsync("/Staff")).Headers.Location?.ToString().Contains("Operations")==true,"Staff lands on Operations");
+    await CheckSchedule(ownerClient,managerClient,staffClient,branch.Id,otherBranch.Id,manager.Id,staff.Id);
+    await CheckAttendance(staffClient,managerClient,branch.Id,staff.Id,manager.Id);
     await CheckCatalog(ownerClient,managerClient,staffClient);
     Check((await staffClient.GetAsync("/Staff/Team")).StatusCode == HttpStatusCode.Redirect, "Staff denied team management");
     var response = await Post(managerClient, "/Staff/Team", new() { ["Email"]="new@example.invalid", ["Role"]="Owner", ["BranchId"]=branch.Id.ToString() });
@@ -95,6 +97,33 @@ try
     Check(response.StatusCode == HttpStatusCode.Redirect, "Invitation accepted");
     response = await Post(recipient, "/Staff/Access/Accept", fields);
     Check((await response.Content.ReadAsStringAsync()).Contains("invalid, expired or revoked"), "Invitation replay rejected");
+    var candidateA=Account("manager-a@example.invalid");
+    var candidateB=Account("manager-b@example.invalid");
+    db.AddRange(candidateA,candidateB);
+    await db.SaveChangesAsync();
+    Task<HttpResponseMessage> Assign(int branchId,int expected,int incoming) => Post(ownerClient,"/Staff/Team",
+        new(){["branchId"]=branchId.ToString(),["expectedId"]=expected.ToString(),["incomingId"]=incoming.ToString()},"/Staff/Team/AssignManager");
+    var race=await Task.WhenAll(Assign(otherBranch.Id,0,candidateA.Id),Assign(otherBranch.Id,0,candidateB.Id));
+    Check(race.Count(r=>r.StatusCode==HttpStatusCode.Redirect)==1 && race.Count(r=>r.StatusCode==HttpStatusCode.Conflict)==1,"Exactly one competing Owner appointment succeeds");
+    async Task<int> ManagerAt(int id) => await db.StaffBranches.AsNoTracking().Where(m=>m.BranchId==id && m.IsActive && m.Role=="Manager").Select(m=>m.StaffAccountId).SingleOrDefaultAsync();
+    var winner=await ManagerAt(otherBranch.Id);
+    var loser=winner==candidateA.Id?candidateB.Id:candidateA.Id;
+    var third=(await db.Branches.SingleAsync(b=>b.BID=="bID3")).Id;
+    Check((await Assign(third,0,winner)).StatusCode==HttpStatusCode.Conflict && await ManagerAt(third)==0,"A Manager cannot manage a second branch");
+    Check((await Assign(otherBranch.Id,winner,loser)).StatusCode==HttpStatusCode.Redirect && await ManagerAt(otherBranch.Id)==loser,"Atomic Manager replacement");
+    Check((await Assign(otherBranch.Id,loser,0)).StatusCode==HttpStatusCode.Redirect && await ManagerAt(otherBranch.Id)==0,"Owner can leave a vacancy");
+    var inviteEmail="new-manager@example.invalid";
+    var managerInvite=await Post(ownerClient,"/Staff/Team",new(){["Email"]=inviteEmail,["Role"]="Manager",["BranchId"]=third.ToString()});
+    var managerToken=Regex.Match(await managerInvite.Content.ReadAsStringAsync(),"id=\"invitation-code\"[^>]*value=\"([^\"]+)\"").Groups[1].Value;
+    Check(managerToken.Length==64,"Owner issued Manager invitation");
+    await Assign(third,0,winner);
+    using var inviteClient=Client();
+    var acceptManager=new Dictionary<string,string>{["Email"]=inviteEmail,["Token"]=managerToken,["Password"]=password};
+    var blocked=await Post(inviteClient,"/Staff/Access/Accept",acceptManager);
+    Check((await blocked.Content.ReadAsStringAsync()).Contains("branch manager changed") && !await db.StaffAccounts.AnyAsync(a=>a.Email==inviteEmail.ToUpper()),"Occupied branch rejects Manager invitation without creating account");
+    await Assign(third,winner,0);
+    var accepted=await Post(inviteClient,"/Staff/Access/Accept",acceptManager);
+    Check(accepted.StatusCode==HttpStatusCode.Redirect && await ManagerAt(third)!=0,"Unconsumed Manager invitation accepted after vacancy");
     response = await Post(ownerClient, "/Staff/Ownership", new() { ["targetId"]=manager.Id.ToString(), ["password"]=password }, "/Staff/Ownership/Transfer");
     var transferHtml = await response.Content.ReadAsStringAsync();
     var transferCode = Regex.Match(transferHtml, "id=\"transfer-code\"[^>]*value=\"([^\"]+)\"").Groups[1].Value;
@@ -335,4 +364,137 @@ async Task CheckLegacyMigration()
         "Mapped historical ID and sale snapshots survived upgrade");
     Check(await db.Products.CountAsync()==58 && await db.Products.AnyAsync(p=>p.Id=="SG01" && p.UnitsPerPack==6) &&
         await db.Products.AnyAsync(p=>p.Id=="SG02" && p.UnitsPerPack==2),"58 legacy products retained including both tart packs");
+}
+
+
+async Task CheckSchedule(HttpClient owner,HttpClient manager,HttpClient staff,int branch,int other,int managerId,int staffId)
+{
+    const string schedule="/Staff/Schedule";
+    const string from="/Staff/Fulfillment";
+    const string week="2030-01-07";
+    Dictionary<string,string> Form(int employee,string start,string end,int? at=null)=>new(){
+        ["BranchId"]=(at??branch).ToString(),["EmployeeId"]=employee.ToString(),["Start"]=start,["End"]=end};
+    Task<HttpResponseMessage> Create(HttpClient actor,Dictionary<string,string> fields)=>Post(actor,from,fields,schedule+"/Create");
+    var overnight=Form(staffId,week+"T20:00","2030-01-08T08:00");
+    var concurrent=await Task.WhenAll(Create(manager,new(overnight)),Create(manager,new(overnight)));
+    Check(concurrent.Count(r=>r.StatusCode==HttpStatusCode.Redirect)==1 &&
+        await db.Shifts.CountAsync()==1 && (await concurrent.Single(r=>r.StatusCode!=HttpStatusCode.Redirect).Content.ReadAsStringAsync()).Contains("overlapping shift"),
+        "Concurrent overlapping requests save exactly one shift");
+    var shift=await db.Shifts.AsNoTracking().SingleAsync();
+    var personal=await staff.GetStringAsync(schedule+"?week="+week);
+    Check(personal.Contains("Mon 07 Jan 2030 20:00") && personal.Contains("Tue 08 Jan 2030 08:00"),"Personal overnight shift displays both local dates");
+    var adjacent=await Create(manager,Form(staffId,"2030-01-08T08:00","2030-01-08T09:00"));
+    Check(adjacent.StatusCode==HttpStatusCode.Redirect,"Adjacent shifts allowed");
+    Check((await Create(manager,Form(managerId,week+"T20:00",week+"T19:00"))).StatusCode==HttpStatusCode.OK && await db.Shifts.CountAsync()==2,"Invalid end cannot save");
+    Check((await Create(manager,Form(managerId,week+"T20:00","2030-01-08T04:00"))).StatusCode==HttpStatusCode.Redirect,"Manager schedules self");
+    Check(!(await staff.GetStringAsync(schedule+"?week="+week)).Contains("MANAGER@EXAMPLE.INVALID"),"Employee cannot see manager shift");
+    bool Denied(HttpResponseMessage r)=>r.StatusCode==HttpStatusCode.Redirect && r.Headers.Location!.ToString().Contains("Denied");
+    Check(Denied(await manager.GetAsync(schedule+"?branchId="+other)) &&
+        Denied(await Create(manager,Form(staffId,week+"T20:00","2030-01-08T04:00",other))),"Manager denied another branch on GET and POST");
+    Check(Denied(await staff.GetAsync(schedule+"?employeeId="+managerId)) && Denied(await staff.GetAsync(schedule+"?branchId="+other))
+        && Denied(await Post(staff,from,new(overnight),schedule+"/Edit?id="+shift.Id)),"Staff cannot request another employee, branch or write action");
+    Check(Denied(await Create(owner,Form(staffId,week+"T20:00","2030-01-08T04:00",other))),"Owner cannot schedule an unassigned employee");
+    db.StaffBranches.Add(new StaffBranch{BranchId=other,StaffAccountId=staffId,Role="Staff"});await db.SaveChangesAsync();
+    var conflict=await Create(owner,Form(staffId,week+"T21:00","2030-01-08T01:00",other));
+    Check((await conflict.Content.ReadAsStringAsync()).Contains("overlapping shift"),"Owner override respects cross-branch overlap");
+    var edit=schedule+"/Edit?id="+shift.Id;
+    var overlapEdit=await Post(owner,from,Form(staffId,week+"T22:00","2030-01-08T08:30"),edit);
+    Check((await overlapEdit.Content.ReadAsStringAsync()).Contains("overlapping shift"),"Edit cannot overlap adjacent shift");
+    Check((await Post(owner,from,Form(staffId,week+"T22:00","2030-01-08T05:30"),edit)).StatusCode==HttpStatusCode.Redirect &&
+        (await staff.GetStringAsync(schedule+"?week="+week)).Contains("Tue 08 Jan 2030 05:30"),"Owner edits existing shift");
+    Check(Denied(await Post(manager,from,new(){["id"]=shift.Id.ToString(),["branchId"]=other.ToString()},schedule+"/Cancel")),"Cancel rejects forged branch");
+    Check((await Post(manager,from,new(){["id"]=shift.Id.ToString(),["branchId"]=branch.ToString()},schedule+"/Cancel")).StatusCode==HttpStatusCode.Redirect &&
+        (await Create(owner,Form(staffId,week+"T22:00","2030-01-08T05:30",other))).StatusCode==HttpStatusCode.Redirect,"Cancellation frees interval for another branch");
+}
+
+async Task CheckAttendance(HttpClient employee,HttpClient manager,int branchId,int employeeId,int managerId)
+{
+    var start=new DateTimeOffset(2032,11,22,20,0,0,TimeSpan.FromHours(8));
+    Shift NewShift(DateTimeOffset at,int who,bool cancelled=false)=>new(){Start=at,End=at.AddHours(12),EmployeeId=who,BranchId=branchId,Cancelled=cancelled};
+    var night=NewShift(start,employeeId);
+    var missed=NewShift(start.AddDays(1),employeeId);
+    var cancelled=NewShift(start.AddDays(2),employeeId,true);
+    var live=NewShift(DateTimeOffset.UtcNow.AddHours(-1),employeeId);
+    var other=NewShift(live.Start,managerId);
+    db.AddRange(night,missed,cancelled,live,other);await db.SaveChangesAsync();
+    async Task<Microsoft.AspNetCore.Mvc.IActionResult> At(Shift shift,DateTimeOffset instant,bool arriving)
+    {
+        await using var context=new PortalDb(options);
+        var controller=new DineFlow.Areas.Staff.Controllers.ScheduleController(context,new AttendanceClock(instant));
+        controller.ControllerContext.HttpContext=new Microsoft.AspNetCore.Http.DefaultHttpContext{
+            User=PortalSecurity.Principal(await db.StaffAccounts.FindAsync(employeeId) ?? throw new Exception(),"Staff",branchId)};
+        return arriving ? await controller.CheckIn(shift.Id) : await controller.CheckOut(shift.Id);
+    }
+    bool Conflict(Microsoft.AspNetCore.Mvc.IActionResult result)=>result is Microsoft.AspNetCore.Mvc.ConflictObjectResult;
+    bool Saved(Microsoft.AspNetCore.Mvc.IActionResult result)=>result is Microsoft.AspNetCore.Mvc.RedirectToActionResult;
+    Check(Conflict(await At(night,start.AddTicks(-1),true)) && Conflict(await At(night,start,false)) &&
+        Conflict(await At(missed,missed.End,true)) && Conflict(await At(cancelled,cancelled.Start,true)) &&
+        !await db.Attendances.AnyAsync(),"Early, exact-end, cancelled and checkout-before-arrival leave zero rows");
+    Check(Saved(await At(night,start,true)) && Saved(await At(night,start.AddHours(6),true)),"Exact start accepted and overnight duplicate redirected");
+    var late=night.End.AddHours(1);
+    Check(Saved(await At(night,late,false)) && Saved(await At(night,late.AddMinutes(3),false)),"Late checkout and retry accepted");
+    var record=await db.Attendances.AsNoTracking().SingleAsync();
+    Check(record.ShiftId==night.Id && record.CheckedIn==start && record.CheckedOut==late,"Controlled clock: one row retains both first timestamps");
+
+    const string path="/Staff/Schedule";
+    Task<HttpResponseMessage> Action(string name,int id)=>Post(employee,"/Staff/Fulfillment",new(){["id"]=id.ToString()},path+"/"+name);
+    Check((await Action("CheckIn",other.Id)).StatusCode==HttpStatusCode.NotFound &&
+          (await Action("CheckOut",other.Id)).StatusCode==HttpStatusCode.NotFound,"Another employee attendance cannot be accessed by shift ID");
+    var invalid=await employee.PostAsync(path+"/CheckIn",new FormUrlEncodedContent(new Dictionary<string,string>{{"id",live.Id.ToString()},{"__RequestVerificationToken","invalid"}}));
+    Check(invalid.StatusCode==HttpStatusCode.BadRequest && await db.Attendances.CountAsync()==1,"Invalid antiforgery token leaves attendance unchanged");
+    var arrivals=await Task.WhenAll(Action("CheckIn",live.Id),Action("CheckIn",live.Id));
+    var first=await db.Attendances.AsNoTracking().SingleAsync(a=>a.ShiftId==live.Id);
+    Check(arrivals.All(r=>r.StatusCode==HttpStatusCode.Redirect) && first.CheckedOut==null,"Concurrent HTTP check-ins create one open attendance");
+    var liveWeek=live.Start.ToOffset(TimeSpan.FromHours(8)).ToString("yyyy-MM-dd");
+    var openPage=await employee.GetStringAsync(path+"?week="+liveWeek);
+    Check(openPage.Contains(">Check out</button>") && openPage.Contains("Actual check-in"),"My Shifts shows actual attendance and checkout action");
+    var departures=await Task.WhenAll(Action("CheckOut",live.Id),Action("CheckOut",live.Id));
+    var closed=await db.Attendances.AsNoTracking().SingleAsync(a=>a.ShiftId==live.Id);
+    await Action("CheckOut",live.Id);
+    var retry=await db.Attendances.AsNoTracking().SingleAsync(a=>a.ShiftId==live.Id);
+    Check(departures.All(r=>r.StatusCode==HttpStatusCode.Redirect) && await db.Attendances.CountAsync()==2 &&
+        first.CheckedIn==retry.CheckedIn && closed.CheckedOut!=null && closed.CheckedOut==retry.CheckedOut,"Concurrent HTTP checkouts and retry retain first timestamps");
+    Check((await employee.GetStringAsync(path+"?week="+liveWeek)).Contains("Attendance complete"),"My Shifts refresh displays completed attendance");
+    async Task<string> Snapshot() => System.Text.Json.JsonSerializer.Serialize(await db.Shifts.AsNoTracking().Where(s => s.Id == live.Id)
+        .Select(s => new { s.Id, s.EmployeeId, s.BranchId, s.Start, s.End, s.Cancelled,
+            s.Attendance!.CheckedIn, s.Attendance.CheckedOut }).SingleAsync());
+
+    async Task<bool> Rejected(string action, HttpResponseMessage response, string before)
+    {
+        var after = await Snapshot();
+        var body = await response.Content.ReadAsStringAsync();
+        const string guard = "This shift is locked because attendance has been recorded.";
+        var reason = body == guard ? guard : "No attendance guard message";
+        var redirect = response.Headers.Location?.OriginalString.Split('?')[0] ?? "(none)";
+        Console.WriteLine($"{action}: HTTP {(int)response.StatusCode}, redirect {redirect}, {reason}. Before {before}; after {after}");
+        return response.StatusCode == HttpStatusCode.Conflict && reason == guard && before == after;
+    }
+
+    var beforeEdit = await Snapshot();
+    var editPage = $"{path}/Edit?id={live.Id}";
+    using var edit = await Post(manager, editPage, new()
+    {
+        ["BranchId"] = branchId.ToString(), ["EmployeeId"] = managerId.ToString(),
+        ["Start"] = "2033-01-01T08:00", ["End"] = "2033-01-01T16:00"
+    });
+    var editRejected = await Rejected("Edit", edit, beforeEdit);
+    Task<HttpResponseMessage> Cancel(int id) => Post(manager, editPage,
+        new() { ["branchId"] = branchId.ToString(), ["id"] = id.ToString() }, path + "/Cancel");
+    var beforeCancel = await Snapshot();
+    using var cancel = await Cancel(live.Id);
+    var cancelRejected = await Rejected("Cancel", cancel, beforeCancel);
+    Check(editRejected, "Attended shift rejects Manager reassignment and time edits without changing saved state");
+    Check(cancelRejected, "Attended shift rejects Manager cancellation without changing saved state");
+    // Reuse the missed shift, with its clock set to exact start, to race a real Manager cancellation.
+    var arriving=At(missed,missed.Start,true);
+    var cancelling=Cancel(missed.Id);
+    await Task.WhenAll(arriving,cancelling);
+    var final=await db.Shifts.AsNoTracking().Include(s=>s.Attendance).SingleAsync(s=>s.Id==missed.Id);
+    Check((Saved(await arriving) && (await cancelling).StatusCode==HttpStatusCode.Conflict && !final.Cancelled && final.Attendance?.CheckedIn==missed.Start) ||
+          (Conflict(await arriving) && (await cancelling).StatusCode==HttpStatusCode.Redirect && final.Cancelled && final.Attendance==null),
+          "Check-in racing cancellation has exactly one consistent winner");
+}
+sealed class AttendanceClock(DateTimeOffset instant):TimeProvider
+{
+    public override DateTimeOffset GetUtcNow()=>instant.ToUniversalTime();
 }

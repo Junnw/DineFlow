@@ -61,6 +61,7 @@ public class AccessController(PortalDb db, PortalSecurity security) : Controller
         if (!ModelState.IsValid) return View(model);
         var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(model.Token)));
         await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
+        await ManagerAssignments.Lock(db);
         var invitation = await db.Invitations.SingleOrDefaultAsync(i => i.TokenHash == hash);
         var email = model.Email.Trim().ToUpperInvariant();
         if (invitation is null || invitation.Email != email || invitation.ConsumedAt != null ||
@@ -85,12 +86,17 @@ public class AccessController(PortalDb db, PortalSecurity security) : Controller
             db.StaffAccounts.Add(account);
             await db.SaveChangesAsync();
         }
-        if (await db.StaffBranches.AnyAsync(m => m.StaffAccountId == account.Id && m.BranchId == invitation.BranchId))
+        if (invitation.Role == "Manager")
+        {
+            var error = await ManagerAssignments.Change(db, invitation.BranchId, 0, account.Id);
+            if (error != null) { ModelState.AddModelError("", error); return View(model); }
+        }
+        else if (await db.StaffBranches.AnyAsync(m => m.StaffAccountId == account.Id && m.BranchId == invitation.BranchId))
         {
             ModelState.AddModelError("", "A membership already exists. Ask the Owner to review access.");
             return View(model);
         }
-        db.StaffBranches.Add(new StaffBranch { StaffAccountId = account.Id, BranchId = invitation.BranchId, Role = invitation.Role });
+        else db.StaffBranches.Add(new StaffBranch { StaffAccountId = account.Id, BranchId = invitation.BranchId, Role = invitation.Role });
         invitation.ConsumedAt = DateTimeOffset.UtcNow;
         db.AccessAudits.Add(new StaffAccessAudit { ActorId = account.Id, Description = $"Accepted invitation {invitation.Id}" });
         await db.SaveChangesAsync();
@@ -117,6 +123,7 @@ public class AccessController(PortalDb db, PortalSecurity security) : Controller
         var actorId = int.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
         var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(token)));
         await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
+        await ManagerAssignments.Lock(db);
         var transfer = await db.OwnershipTransfers.SingleOrDefaultAsync(t => t.TokenHash == hash);
         var ownership = await db.Ownerships.SingleAsync();
         if (transfer is null || transfer.TargetId != actorId || transfer.ConsumedAt != null ||
@@ -127,6 +134,7 @@ public class AccessController(PortalDb db, PortalSecurity security) : Controller
             == PasswordVerificationResult.Failed) return Forbid("StaffCookie");
         var previous = await db.StaffAccounts.SingleAsync(a => a.Id == ownership.OwnerStaffAccountId);
         if (!previous.IsActive) return BadRequest("The transfer issuer is inactive.");
+        await db.StaffBranches.Where(m=>m.StaffAccountId==target.Id && m.Role=="Manager" && m.IsActive).ExecuteUpdateAsync(s=>s.SetProperty(m=>m.Role,"Staff"));
         ownership.OwnerStaffAccountId = target.Id;
         previous.SecurityVersion = Guid.NewGuid();
         target.SecurityVersion = Guid.NewGuid();

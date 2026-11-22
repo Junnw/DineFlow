@@ -6,7 +6,7 @@
 {
     if (controller != "Home")
     {
-        <article class="panel"><h2><a asp-controller="@controller" asp-action="Index">@controller</a></h2></article>
+        <article class="panel"><h2><a asp-controller="@controller" asp-action="Index">@(controller=="Schedule" ? (User.IsInRole("Staff")?"My Shifts":"Weekly Schedule") : controller)</a></h2></article>
     }
 }
 </div>

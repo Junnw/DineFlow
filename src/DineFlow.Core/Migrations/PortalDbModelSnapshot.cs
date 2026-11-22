@@ -22,6 +22,25 @@ namespace DineFlow.Migrations
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
 
+            modelBuilder.Entity("DineFlow.Models.Attendance", b =>
+                {
+                    b.Property<int>("ShiftId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTimeOffset>("CheckedIn")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<DateTimeOffset?>("CheckedOut")
+                        .HasColumnType("datetimeoffset");
+
+                    b.HasKey("ShiftId");
+
+                    b.ToTable("Attendances", t =>
+                        {
+                            t.HasCheckConstraint("CK_Attendance_Order", "[CheckedOut] IS NULL OR [CheckedOut] >= [CheckedIn]");
+                        });
+                });
+
             modelBuilder.Entity("DineFlow.Models.Branch", b =>
                 {
                     b.Property<int>("Id")
@@ -313,6 +332,41 @@ namespace DineFlow.Migrations
                     b.ToTable("OwnershipTransfers");
                 });
 
+            modelBuilder.Entity("DineFlow.Models.Shift", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("BranchId")
+                        .HasColumnType("int");
+
+                    b.Property<bool>("Cancelled")
+                        .HasColumnType("bit");
+
+                    b.Property<int>("EmployeeId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTimeOffset>("End")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<DateTimeOffset>("Start")
+                        .HasColumnType("datetimeoffset");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BranchId");
+
+                    b.HasIndex("EmployeeId", "Start");
+
+                    b.ToTable("Shifts", t =>
+                        {
+                            t.HasCheckConstraint("CK_Shift_End", "[End] > [Start]");
+                        });
+                });
+
             modelBuilder.Entity("DineFlow.Models.StaffAccessAudit", b =>
                 {
                     b.Property<long>("Id")
@@ -387,7 +441,13 @@ namespace DineFlow.Migrations
 
                     b.HasKey("StaffAccountId", "BranchId");
 
-                    b.HasIndex("BranchId");
+                    b.HasIndex("BranchId")
+                        .IsUnique()
+                        .HasFilter("[IsActive] = 1 AND [Role] = N'Manager'");
+
+                    b.HasIndex("StaffAccountId")
+                        .IsUnique()
+                        .HasFilter("[IsActive] = 1 AND [Role] = N'Manager'");
 
                     b.ToTable("StaffBranches");
                 });
@@ -440,6 +500,15 @@ namespace DineFlow.Migrations
                         .IsUnique();
 
                     b.ToTable("Invitations");
+                });
+
+            modelBuilder.Entity("DineFlow.Models.Attendance", b =>
+                {
+                    b.HasOne("DineFlow.Models.Shift", null)
+                        .WithOne("Attendance")
+                        .HasForeignKey("DineFlow.Models.Attendance", "ShiftId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("DineFlow.Models.BranchHiddenProduct", b =>
@@ -520,6 +589,25 @@ namespace DineFlow.Migrations
                     b.Navigation("Target");
                 });
 
+            modelBuilder.Entity("DineFlow.Models.Shift", b =>
+                {
+                    b.HasOne("DineFlow.Models.Branch", "Branch")
+                        .WithMany()
+                        .HasForeignKey("BranchId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("DineFlow.Models.StaffAccount", "Employee")
+                        .WithMany()
+                        .HasForeignKey("EmployeeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Branch");
+
+                    b.Navigation("Employee");
+                });
+
             modelBuilder.Entity("DineFlow.Models.StaffBranch", b =>
                 {
                     b.HasOne("DineFlow.Models.Branch", "Branch")
@@ -561,6 +649,11 @@ namespace DineFlow.Migrations
             modelBuilder.Entity("DineFlow.Models.Order", b =>
                 {
                     b.Navigation("Lines");
+                });
+
+            modelBuilder.Entity("DineFlow.Models.Shift", b =>
+                {
+                    b.Navigation("Attendance");
                 });
 #pragma warning restore 612, 618
         }

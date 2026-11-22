@@ -1,0 +1,12 @@
+@model DineFlow.Areas.Staff.Models.ShiftForm
+@{var edit=ViewBag.ShiftId!=null;var action=edit?"Edit":"Create";}
+<h1>@action shift</h1>
+<p>Enter both dates and times in Malaysia time (UTC+8).</p>
+<form method="post" asp-action="@action" asp-route-id="@ViewBag.ShiftId">
+<div asp-validation-summary="All"></div><input type="hidden" asp-for="BranchId"/>
+<label asp-for="EmployeeId">Employee</label><select asp-for="EmployeeId">
+@foreach(DineFlow.Models.StaffAccount employee in ViewBag.Employees){<option value="@employee.Id">@employee.Email</option>}</select>
+<label asp-for="Start">Start date and time</label><input asp-for="Start" type="datetime-local" asp-format="{0:yyyy-MM-ddTHH:mm}" required/>
+<label asp-for="End">End date and time</label><input asp-for="End" type="datetime-local" asp-format="{0:yyyy-MM-ddTHH:mm}" required/>
+<button>Save shift</button></form>
+<a asp-action="Index" asp-route-branchId="@Model.BranchId">Back to schedule</a>

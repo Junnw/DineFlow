@@ -6,6 +6,8 @@ namespace DineFlow.Models;
 
 public class PortalDb(DbContextOptions<PortalDb> options) : DbContext(options)
 {
+    public DbSet<Attendance> Attendances => Set<Attendance>();
+    public DbSet<Shift> Shifts => Set<Shift>();
     public DbSet<CatalogProduct> Products => Set<CatalogProduct>();
     public DbSet<BranchHiddenProduct> BranchHiddenProducts => Set<BranchHiddenProduct>();
     public DbSet<CheckoutAttempt> CheckoutAttempts => Set<CheckoutAttempt>();
@@ -13,6 +15,14 @@ public class PortalDb(DbContextOptions<PortalDb> options) : DbContext(options)
     public DbSet<OrderLine> OrderLines => Set<OrderLine>();
     protected override void OnModelCreating(ModelBuilder builder)
     {
+        builder.Entity<Shift>().HasOne(s=>s.Attendance).WithOne().HasForeignKey<Attendance>(a=>a.ShiftId).OnDelete(DeleteBehavior.Restrict);
+        builder.Entity<Attendance>().ToTable(t=>t.HasCheckConstraint("CK_Attendance_Order","[CheckedOut] IS NULL OR [CheckedOut] >= [CheckedIn]"));
+        builder.Entity<Shift>().ToTable(t=>t.HasCheckConstraint("CK_Shift_End","[End] > [Start]"));
+        builder.Entity<Shift>().HasOne(s=>s.Employee).WithMany().HasForeignKey(s=>s.EmployeeId).OnDelete(DeleteBehavior.Restrict);
+        builder.Entity<Shift>().HasOne(s=>s.Branch).WithMany().HasForeignKey(s=>s.BranchId).OnDelete(DeleteBehavior.Restrict);
+        const string activeManager = "[IsActive] = 1 AND [Role] = N'Manager'";
+        builder.Entity<StaffBranch>().HasIndex(x => x.BranchId).IsUnique().HasFilter(activeManager);
+        builder.Entity<StaffBranch>().HasIndex(x => x.StaffAccountId).IsUnique().HasFilter(activeManager);
         builder.Entity<CatalogProduct>().ToTable(t => { t.HasCheckConstraint("CK_Product_Price", "[PriceMyr] > 0"); t.HasCheckConstraint("CK_Product_Units", "[UnitsPerPack] >= 1"); });
         builder.Entity<OrderLine>().HasOne<CatalogProduct>().WithMany().HasForeignKey(l => l.ProductId).OnDelete(DeleteBehavior.Restrict);
         builder.Entity<BranchHiddenProduct>().HasOne(h => h.Branch).WithMany().HasForeignKey(h => h.BranchId).OnDelete(DeleteBehavior.Restrict);

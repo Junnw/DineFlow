@@ -1,0 +1,27 @@
+@model DineFlow.Areas.Staff.Models.SchedulePage
+@{var title=Model.Personal?"My Shifts":"Weekly Schedule";ViewData["Title"]=title;}
+<h1>@title</h1>
+<form method="get">
+@if(!Model.Personal){<label>Working branch <select name="branchId"><option value="">Choose a branch</option>
+@foreach(var b in Model.Choices){<option value="@b.Id" selected="@(b.Id==Model.Branch?.Id)">@b.Name</option>}</select></label>}
+<label>Week containing <input type="date" name="week" value="@Model.Monday.ToString("yyyy-MM-dd")"/></label><button>View week</button></form>
+@if(Model.Personal || Model.Branch!=null){
+<h2>@(Model.Personal?User.Identity?.Name:Model.Branch!.Name)</h2>
+<p>@Model.Monday.ToString("dd MMM yyyy") – @Model.Monday.AddDays(6).ToString("dd MMM yyyy") · Malaysia time (UTC+8)</p>
+@if(!Model.Personal){<a asp-action="Create" asp-route-branchId="@Model.Branch!.Id">Create shift</a>}
+@if(Model.Shifts.Count==0){<p>No shifts this week.</p>}
+@foreach(var s in Model.Shifts){
+<section class="panel"><strong>@s.Employee.Email · @s.Branch.Name</strong>
+<p>@s.Start.ToOffset(TimeSpan.FromHours(8)).ToString("ddd dd MMM yyyy HH:mm") – @s.End.ToOffset(TimeSpan.FromHours(8)).ToString("ddd dd MMM yyyy HH:mm")</p>
+@if(Model.Personal){
+<p>Actual check-in: @(s.Attendance?.CheckedIn.ToOffset(TimeSpan.FromHours(8)).ToString("ddd dd MMM yyyy HH:mm:ss") ?? "—") · Actual check-out: @(s.Attendance?.CheckedOut?.ToOffset(TimeSpan.FromHours(8)).ToString("ddd dd MMM yyyy HH:mm:ss") ?? "—")</p>
+@if(s.Attendance?.CheckedOut!=null){<p>Attendance complete</p>}
+else if(s.Attendance!=null){<form method="post" asp-action="CheckOut"><input type="hidden" name="id" value="@s.Id"/><button>Check out</button></form>}
+else if(!s.Cancelled && ViewBag.Now >= s.Start && ViewBag.Now < s.End){<form method="post" asp-action="CheckIn"><input type="hidden" name="id" value="@s.Id"/><button>Check in</button></form>}
+else if(!s.Cancelled){<p>@(ViewBag.Now < s.Start ? "Upcoming · check-in opens at shift start" : "Shift ended without check-in")</p>}
+}
+@if(!Model.Personal && s.Attendance!=null){<p>Schedule locked after check-in</p>}
+else if(s.Cancelled){<p>Cancelled</p>}else if(!Model.Personal){
+<a asp-action="Edit" asp-route-id="@s.Id">Edit shift</a>
+<form method="post" asp-action="Cancel"><input type="hidden" name="id" value="@s.Id"/><input type="hidden" name="branchId" value="@s.BranchId"/><button>Cancel shift</button></form>}
+</section>}}

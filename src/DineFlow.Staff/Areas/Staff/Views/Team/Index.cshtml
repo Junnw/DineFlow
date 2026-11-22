@@ -35,3 +35,17 @@
     <label for="invite-id">Invitation number</label><input id="invite-id" name="id" type="number" min="1" required />
     <button class="button secondary">Revoke</button>
 </form>
+@if (User.IsInRole("Owner"))
+{
+    <section class="panel"><h2>Branch managers</h2>
+    @foreach (DineFlow.Models.Branch branch in ViewBag.Branches)
+    {
+        var current=((IEnumerable<DineFlow.Models.StaffBranch>)ViewBag.Memberships).SingleOrDefault(m=>m.BranchId==branch.Id && m.Role=="Manager" && m.IsActive);
+        <form asp-action="AssignManager" method="post">
+        <h3>@branch.Name</h3><p>Current manager: @(current?.StaffAccount.Email ?? "Vacant")</p>
+        <input type="hidden" name="branchId" value="@branch.Id"/><input type="hidden" name="expectedId" value="@(current?.StaffAccountId ?? 0)"/>
+        <label>New employee account number (0 leaves the branch vacant)<input type="number" name="incomingId" min="0" required /></label>
+        <button>Update manager</button></form>
+    }
+    </section>
+}

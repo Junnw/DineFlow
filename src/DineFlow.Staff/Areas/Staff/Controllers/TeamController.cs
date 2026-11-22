@@ -78,4 +78,20 @@ public class TeamController(PortalDb db, PortalSecurity security) : Controller
         TempData["Info"] = "Invitation revoked.";
         return RedirectToAction(nameof(Index));
     }
-}
+    [HttpPost, Authorize(Roles="Owner")]
+    public async Task<IActionResult> AssignManager(int branchId,int? expectedId,int? incomingId)
+    {
+        if (!ModelState.IsValid || expectedId is null || incomingId is null || incomingId<0 || expectedId<0) return BadRequest();
+        await using var tx=await db.Database.BeginTransactionAsync();
+        await ManagerAssignments.Lock(db);
+        var actorId=int.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
+        if (await security.Role(actorId,branchId)!="Owner") return Forbid("StaffCookie");
+        var error=await ManagerAssignments.Change(db,branchId,expectedId.Value,incomingId.Value);
+        if (error!=null) return Conflict(error);
+        db.AccessAudits.Add(new StaffAccessAudit { ActorId=int.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!),
+            Description=$"Manager change at branch {branchId}: {expectedId} to {incomingId}" });
+        await db.SaveChangesAsync();
+        await tx.CommitAsync();
+        TempData["Info"]="Manager assignment updated.";
+        return RedirectToAction(nameof(Index));
+    }}

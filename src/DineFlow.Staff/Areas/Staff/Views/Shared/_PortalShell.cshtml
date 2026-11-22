@@ -15,7 +15,7 @@
         <nav aria-label="Staff navigation">
         @foreach (string controller in ViewBag.Portal.Controllers)
         {
-            <a asp-area="Staff" asp-controller="@controller" asp-action="Index">@controller</a>
+            <a asp-area="Staff" asp-controller="@controller" asp-action="Index">@(controller=="Schedule" ? (User.IsInRole("Staff")?"My Shifts":"Weekly Schedule") : controller)</a>
         }
         </nav>
         <a asp-area="Staff" asp-controller="Access" asp-action="Transfer">Accept ownership transfer</a>
