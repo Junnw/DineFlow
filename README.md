@@ -5,15 +5,17 @@ Open DineFlow.slnx in Visual Studio 2026 with the .NET 10 SDK. Select either web
 | Project | Launch profile | Local address |
 |---|---|---|
 | DineFlow.Customer | DineFlow Customer | http://localhost:5180 |
-| DineFlow.Customer | DineFlow Customer HTTPS | https://localhost:7180 |
+| DineFlow.Customer | DineFlow Customer HTTPS | https://localhost:7180 and http://localhost:5180 |
 | DineFlow.Staff | DineFlow Staff HTTPS | https://localhost:7181/Staff/Access |
 
 For HTTPS, trust the ASP.NET Core development certificate once with `dotnet dev-certs https --trust`. Visual Studio uses the launch profile to open a browser. If you run either command below from PowerShell, open the corresponding address in the table after the console prints `Now listening on`.
 
 ```powershell
-dotnet run --project src/DineFlow.Customer --launch-profile "DineFlow Customer"
+dotnet run --project src/DineFlow.Customer --launch-profile "DineFlow Customer HTTPS"
 dotnet run --project src/DineFlow.Staff --launch-profile "DineFlow Staff HTTPS"
 ```
+
+The Customer HTTPS profile starts one application on HTTPS port 7180 and HTTP port 5180. Open https://localhost:7180/Customer/Takeaway. HTTP requests to port 5180 redirect automatically to HTTPS. Keep the terminal running while using the website.
 
 The customer host serves the customer and public display screens. The staff host serves the staff portal and owns the staff database connection. DineFlow.Core holds the EF model and existing migrations. For first-owner initialization and deployment configuration, follow [staff portal setup](docs/staff-portal.md).
 
