@@ -1,3 +1,4 @@
+@inject DineFlow.Security.PortalSecurity PortalSecurity
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -18,7 +19,10 @@
             <a asp-area="Staff" asp-controller="@controller" asp-action="Index">@(controller=="Schedule" ? (User.IsInRole("Staff")?"My Shifts":"Weekly Schedule") : controller)</a>
         }
         </nav>
-        <a asp-area="Staff" asp-controller="Access" asp-action="Transfer">Accept ownership transfer</a>
+        @if (await PortalSecurity.HasPendingOwnershipTransfer(User))
+        {
+            <a asp-area="Staff" asp-controller="Access" asp-action="Transfer">Accept ownership transfer</a>
+        }
         <form asp-area="Staff" asp-controller="Access" asp-action="Logout" method="post">
             <button class="button secondary">Sign out</button>
         </form>

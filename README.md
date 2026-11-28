@@ -78,4 +78,10 @@ For Staff, substitute staff0.xml. Paste into the password field, sign in, then c
 
 For the saved lecturer demonstration, choose **23 November 2026** in **Week containing**, then **View week**. Manager0 and Staff0 should both see Staff0 at Setapak from Monday 23 November 20:00 to Tuesday 24 November 08:00.
 
-Staff0 can check in from Monday 23 November 2026 at 20:00 inclusive through Tuesday 24 November at 08:00 exclusive, Malaysia time (UTC+8). After checking in, Staff0 can check out even after 08:00. The last recorded laptop observation on 22 November showed Upcoming, blank actual times and zero attendance rows. The live check-in and check-out walkthrough is pending.
+Staff0 can check in from Monday 23 November 2026 at 20:00 inclusive through Tuesday 24 November at 08:00 exclusive, Malaysia time (UTC+8). After checking in, Staff0 can check out even after 08:00. The 22 November observation showed Upcoming with blank actual times and zero attendance rows. Staff0 subsequently completed the manual attendance walkthrough, as reported by the user.
+
+Checkpoint and dated test evidence are in the [canonical progress record](<C:/Users/junnw/Documents/ChatGPT/Web and mobile system design/DineFlow/docs/progress/weekly-progress.md>). The local Team, scheduling and attendance commit is 3c3f594. The Staff takeaway queue and Received → Accepted order acknowledgement are implemented. The Customer confirmation shows the saved status; payment, readiness, dining sessions and table closure remain later work.
+
+## Takeaway acknowledgement demo
+
+Run both hosts against the same designated demo database using a local `ConnectionStrings__Portal` override. Choose Setapak (bID5) in the Customer takeaway page, add one available item, review the basket and place the order. Keep the Customer browser session open and note the OD number on its confirmation, which initially shows Received. Sign in to the Staff host as Staff0 at branch 5, open Operations and accept that OD number. Refresh the original Customer confirmation to see Accepted. A repeated acceptance returns a conflict and leaves the order Accepted. The order number and saved lines remain the same. The guest confirmation requires its original private browser credential until expiry.

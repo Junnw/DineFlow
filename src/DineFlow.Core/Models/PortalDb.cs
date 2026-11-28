@@ -27,6 +27,7 @@ public class PortalDb(DbContextOptions<PortalDb> options) : DbContext(options)
         builder.Entity<OrderLine>().HasOne<CatalogProduct>().WithMany().HasForeignKey(l => l.ProductId).OnDelete(DeleteBehavior.Restrict);
         builder.Entity<BranchHiddenProduct>().HasOne(h => h.Branch).WithMany().HasForeignKey(h => h.BranchId).OnDelete(DeleteBehavior.Restrict);
         builder.Entity<OrderLine>().ToTable(t => t.HasCheckConstraint("CK_OrderLines_Quantity", "[Quantity] BETWEEN 1 AND 2"));
+        builder.Entity<Order>().ToTable(t => t.HasCheckConstraint("CK_Orders_Status", "[Status] IN (N'Received', N'Accepted')"));
         builder.Entity<Order>().HasOne(o => o.Attempt).WithOne().HasForeignKey<Order>(o => o.AttemptId).OnDelete(DeleteBehavior.Restrict);
         builder.Entity<CheckoutAttempt>().HasOne(a => a.Branch).WithMany().HasForeignKey(a => a.BranchId).OnDelete(DeleteBehavior.Restrict);
     }

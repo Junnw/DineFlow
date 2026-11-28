@@ -30,6 +30,7 @@ public class Order
     public Guid AttemptId { get; set; }
     [ForeignKey(nameof(AttemptId))] public CheckoutAttempt Attempt { get; set; } = null!;
     public DateTimeOffset CreatedAtUtc { get; set; }
+    [MaxLength(16)] public string Status { get; set; } = "Received";
     [MaxLength(12)] public string Mode { get; set; } = "Takeaway";
     [MaxLength(3)] public string Currency { get; set; } = "MYR";
     [Precision(18,2)] public decimal Total { get; set; }

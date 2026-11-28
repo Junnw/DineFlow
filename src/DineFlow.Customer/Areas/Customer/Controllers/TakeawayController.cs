@@ -114,7 +114,7 @@ public class TakeawayController(PortalDb db, MenuCatalog catalog, IDataProtectio
         var version = MenuCatalog.Version(b,products);
         if(a.State!=AttemptState.Open || b.Revision!=a.Revision || a.RequestHash!=Fingerprint(b,version) || !await db.Branches.AnyAsync(x=>x.Id==a.BranchId && x.BID==b.Branch && x.IsActive)) return Conflict("Review your current basket.");
         var lines=Lines(b,products);
-        var order=new Order {AttemptId=id,CreatedAtUtc=DateTimeOffset.UtcNow,Lines=lines,Total=lines.Sum(l=>l.UnitPrice*l.Quantity)};
+        var order=new Order {AttemptId=id,CreatedAtUtc=DateTimeOffset.UtcNow,Status="Received",Lines=lines,Total=lines.Sum(l=>l.UnitPrice*l.Quantity)};
         db.Orders.Add(order); a.State=AttemptState.Committed;
         try {
             await db.SaveChangesAsync();

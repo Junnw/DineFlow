@@ -34,9 +34,9 @@ try
     Check(await db.Ownerships.CountAsync() == 1, "Exactly one Owner exists");
     Check((await db.Database.GetPendingMigrationsAsync()).Count() == 0, "Shared migration history is current");
     var owner = await db.StaffAccounts.SingleAsync();
-    var manager = Account("manager@example.invalid");
-    var staff = Account("staff@example.invalid");
-    var branch = await db.Branches.SingleAsync(b => b.BID == "bID1");
+    var manager = Account("manager0@example.test");
+    var staff = Account("staff0@example.test");
+    var branch = await db.Branches.SingleAsync(b => b.BID == "bID5");
     var otherBranch = await db.Branches.SingleAsync(b => b.BID == "bID2");
     db.AddRange(manager, staff);
     db.StaffBranches.AddRange(
@@ -112,7 +112,7 @@ try
     Check((await Assign(third,0,winner)).StatusCode==HttpStatusCode.Conflict && await ManagerAt(third)==0,"A Manager cannot manage a second branch");
     Check((await Assign(otherBranch.Id,winner,loser)).StatusCode==HttpStatusCode.Redirect && await ManagerAt(otherBranch.Id)==loser,"Atomic Manager replacement");
     Check((await Assign(otherBranch.Id,loser,0)).StatusCode==HttpStatusCode.Redirect && await ManagerAt(otherBranch.Id)==0,"Owner can leave a vacancy");
-    var inviteEmail="new-manager@example.invalid";
+    var inviteEmail="new-manager0@example.test";
     var managerInvite=await Post(ownerClient,"/Staff/Team",new(){["Email"]=inviteEmail,["Role"]="Manager",["BranchId"]=third.ToString()});
     var managerToken=Regex.Match(await managerInvite.Content.ReadAsStringAsync(),"id=\"invitation-code\"[^>]*value=\"([^\"]+)\"").Groups[1].Value;
     Check(managerToken.Length==64,"Owner issued Manager invitation");
@@ -301,6 +301,51 @@ async Task CheckCatalog(HttpClient owner,HttpClient manager,HttpClient employee)
     Check((await Place(first)).StatusCode==HttpStatusCode.Conflict,"Price edit requires fresh review");
     var second=await Review();
     Check(second!=first && (await Place(second)).StatusCode==HttpStatusCode.Redirect,"New review places order");
+    var saved=await db.Orders.AsNoTracking().SingleAsync(o=>o.AttemptId==Guid.Parse(second));
+    var operations="/Staff/Operations";
+    var selected=operations+"?branchId="+branchId;
+    Check(saved.Status=="Received" && (await employee.GetStringAsync(operations)).Contains("OD-"+saved.Id) &&
+        (await manager.GetStringAsync(operations)).Contains("OD-"+saved.Id),"Staff and Manager see received Setapak order");
+    Check((await owner.GetStringAsync(operations)).Contains("Select an active branch") &&
+        (await owner.GetStringAsync(selected)).Contains("OD-"+saved.Id),"Owner selects branch to see order");
+    Check((await manager.GetAsync(operations+"?branchId="+(await db.Branches.SingleAsync(b=>b.BID=="bID2")).Id)).StatusCode==HttpStatusCode.Redirect &&
+        (await employee.GetAsync(operations+"?branchId="+(await db.Branches.SingleAsync(b=>b.BID=="bID2")).Id)).StatusCode==HttpStatusCode.Redirect,
+        "Manager and Staff cannot read another branch queue");
+    using var stranger=Client(customerPort);
+    Check((await stranger.GetAsync("/Customer/Takeaway/Confirmation?id="+second)).StatusCode==HttpStatusCode.Unauthorized,
+        "Different guest cannot read saved order");
+    var orderConfirmation="/Customer/Takeaway/Confirmation?id="+second;
+    Check((await setapak.GetStringAsync(orderConfirmation)).Contains("Received"),"Guest confirmation shows Received");
+    var noAcceptToken=await employee.PostAsync(operations+"/Accept",new FormUrlEncodedContent(new Dictionary<string,string>{["id"]=saved.Id.ToString(),["branchId"]=branchId}));
+    Check(noAcceptToken.StatusCode==HttpStatusCode.BadRequest && await db.Orders.Where(o=>o.Id==saved.Id).Select(o=>o.Status).SingleAsync()=="Received",
+        "Invalid antiforgery leaves order Received");
+    var cross=await Post(employee,operations,new(){["id"]=saved.Id.ToString(),["branchId"]=(await db.Branches.SingleAsync(b=>b.BID=="bID2")).Id.ToString()},operations+"/Accept");
+    Check(cross.StatusCode==HttpStatusCode.Redirect && await db.Orders.Where(o=>o.Id==saved.Id).Select(o=>o.Status).SingleAsync()=="Received",
+        "Cross-branch acceptance leaves order untouched");
+    Task<HttpResponseMessage> Accept(HttpClient client)=>Post(client,operations,new(){["id"]=saved.Id.ToString(),["branchId"]=branchId},operations+"/Accept");
+    var accepts=await Task.WhenAll(Accept(employee),Accept(manager));
+    Check(accepts.Count(r=>r.StatusCode==HttpStatusCode.Redirect)==1 && accepts.Count(r=>r.StatusCode==HttpStatusCode.Conflict)==1 &&
+        await db.Orders.Where(o=>o.Id==saved.Id).Select(o=>o.Status).SingleAsync()=="Accepted",
+        "Concurrent Manager and Staff accepts produce one transition");
+    async Task<Order> ReceivedFixture()
+    {
+        var attempt=new CheckoutAttempt { Id=Guid.NewGuid(), Revision=Guid.NewGuid(), BranchId=int.Parse(branchId),
+            GuestHash=Guid.NewGuid().ToString("N"), RequestHash="fixture", RecoveryHash=Guid.NewGuid().ToString("N"),
+            CatalogVersion="fixture", CreatedAtUtc=DateTimeOffset.UtcNow, GuestExpiresAtUtc=DateTimeOffset.UtcNow.AddHours(1), State=AttemptState.Committed };
+        var fixture=new Order { Attempt=attempt, CreatedAtUtc=DateTimeOffset.UtcNow, Status="Received", Total=1m };
+        db.Orders.Add(fixture);
+        await db.SaveChangesAsync();
+        return fixture;
+    }
+    var managerOrder=await ReceivedFixture();
+    var ownerOrder=await ReceivedFixture();
+    Check((await Post(manager,operations,new(){["id"]=managerOrder.Id.ToString(),["branchId"]=branchId},operations+"/Accept")).StatusCode==HttpStatusCode.Redirect &&
+        (await Post(owner,operations,new(){["id"]=ownerOrder.Id.ToString(),["branchId"]=branchId},operations+"/Accept")).StatusCode==HttpStatusCode.Redirect &&
+        await db.Orders.CountAsync(o=>o.Id==managerOrder.Id && o.Status=="Accepted")==1 &&
+        await db.Orders.CountAsync(o=>o.Id==ownerOrder.Id && o.Status=="Accepted")==1,
+        "Manager and Owner independently accept authorized branch orders");
+    Check((await Accept(owner)).StatusCode==HttpStatusCode.Conflict && (await setapak.GetStringAsync(orderConfirmation)).Contains("Accepted"),
+        "Repeated accept is rejected and same guest sees Accepted after refresh");
     await Post(owner,delete,new(){["id"]=id},catalog+"/Delete");
     var line=await db.OrderLines.AsNoTracking().SingleAsync(x=>x.ProductId==id);
     Check(await Count()==1 && line.Name==tea && line.UnitPrice==6.75m && line.Quantity==1 && line.Portion=="One cup","Sold product and snapshots protected");
@@ -360,6 +405,8 @@ async Task CheckLegacyMigration()
     await db.OrderLines.Where(l=>l.ProductId=="CHECK-UNKNOWN").ExecuteDeleteAsync();
     await migrator.MigrateAsync();
     var legacy=await db.OrderLines.AsNoTracking().SingleAsync();
+    Check(await db.Orders.AsNoTracking().Where(o=>o.Id==legacy.OrderId).Select(o=>o.Status).SingleAsync()=="Received",
+        "Existing takeaway order gains Received without changing its identity");
     Check(legacy.ProductId=="SG01" && legacy.Name=="Original tart" && legacy.Portion=="Legacy pack" && legacy.UnitPrice==1 && legacy.Quantity==1,
         "Mapped historical ID and sale snapshots survived upgrade");
     Check(await db.Products.CountAsync()==58 && await db.Products.AnyAsync(p=>p.Id=="SG01" && p.UnitsPerPack==6) &&
@@ -387,7 +434,7 @@ async Task CheckSchedule(HttpClient owner,HttpClient manager,HttpClient staff,in
     Check(adjacent.StatusCode==HttpStatusCode.Redirect,"Adjacent shifts allowed");
     Check((await Create(manager,Form(managerId,week+"T20:00",week+"T19:00"))).StatusCode==HttpStatusCode.OK && await db.Shifts.CountAsync()==2,"Invalid end cannot save");
     Check((await Create(manager,Form(managerId,week+"T20:00","2030-01-08T04:00"))).StatusCode==HttpStatusCode.Redirect,"Manager schedules self");
-    Check(!(await staff.GetStringAsync(schedule+"?week="+week)).Contains("MANAGER@EXAMPLE.INVALID"),"Employee cannot see manager shift");
+    Check(!(await staff.GetStringAsync(schedule+"?week="+week)).Contains("MANAGER0@EXAMPLE.TEST"),"Employee cannot see manager shift");
     bool Denied(HttpResponseMessage r)=>r.StatusCode==HttpStatusCode.Redirect && r.Headers.Location!.ToString().Contains("Denied");
     Check(Denied(await manager.GetAsync(schedule+"?branchId="+other)) &&
         Denied(await Create(manager,Form(staffId,week+"T20:00","2030-01-08T04:00",other))),"Manager denied another branch on GET and POST");

@@ -31,5 +31,5 @@ public sealed class StaffPresentation : PortalPresentation
 {
     public override string Layout => "_StaffLayout";
     public override string Title => "Staff workspace";
-    public override string[] Controllers => ["Operations", "Home", "Schedule", "Fulfillment", "Payments", "History", "Recovery"];
+    public override string[] Controllers => ["Operations", "Schedule", "Fulfillment", "Payments", "History", "Recovery"];
 }

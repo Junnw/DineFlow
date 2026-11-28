@@ -1,12 +1,43 @@
-@{
-    ViewData["Title"] = "Branches, tables and sessions";
+@model List<DineFlow.Models.Order>
+@{ ViewData["Title"] = "Takeaway orders"; }
+<h1>Takeaway orders</h1>
+@if (User.IsInRole("Owner"))
+{
+    <form method="get">
+        <label>Working branch <select name="branchId" required>
+            <option value="">Choose a branch</option>
+            @foreach (DineFlow.Models.Branch branch in ViewBag.Branches)
+            {
+                <option value="@branch.Id" selected="@(branch.Id == (int?)ViewBag.BranchId)">@branch.Name</option>
+            }
+        </select></label>
+        <button>View orders</button>
+    </form>
 }
-<p class="eyebrow">Staff · M02</p>
-<h1>Branches, tables and sessions</h1>
-<p>Review tables and check whether a dining session can close.</p>
-<section class="panel">
-    <h2>Open sessions</h2>
-    <p>No sessions to review. Staff can close a session after every active order is paid, published as ready, and delivered.</p><button class="button" type="button" disabled>Close selected session</button>
-</section>
-<p>Data needed: Branch · DiningTable · DiningSession · Order · Payment</p>
-<p><a asp-controller="Home" asp-action="Index">Back to staff workspace</a></p>
+@if (ViewBag.BranchId is null)
+{
+    <p>Select an active branch to view its takeaway orders.</p>
+}
+else if (Model.Count == 0)
+{
+    <p>No takeaway orders for this branch.</p>
+}
+@foreach (var order in Model)
+{
+    <section class="panel">
+        <h2>OD-@order.Id · @order.Status</h2>
+        <p>@order.CreatedAtUtc.ToOffset(TimeSpan.FromHours(8)).ToString("dd MMM yyyy HH:mm") · Malaysia time · RM @order.Total.ToString("F2")</p>
+        @foreach (var line in order.Lines)
+        {
+            <p>@line.Quantity × @line.Name · @line.Portion</p>
+        }
+        @if (order.Status == "Received")
+        {
+            <form asp-action="Accept" method="post">
+                <input type="hidden" name="id" value="@order.Id" />
+                <input type="hidden" name="branchId" value="@ViewBag.BranchId" />
+                <button>Accept order</button>
+            </form>
+        }
+    </section>
+}

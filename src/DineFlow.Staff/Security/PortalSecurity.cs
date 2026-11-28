@@ -7,6 +7,17 @@ namespace DineFlow.Security;
 
 public class PortalSecurity(PortalDb db)
 {
+    public Task<bool> HasPendingOwnershipTransfer(ClaimsPrincipal user)
+    {
+        if (!int.TryParse(user.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId))
+            return Task.FromResult(false);
+
+        var now = DateTimeOffset.UtcNow;
+        return db.OwnershipTransfers.AnyAsync(t => t.TargetId == accountId &&
+            t.ConsumedAt == null && t.ExpiresAt > now &&
+            db.Ownerships.Any(o => o.OwnerStaffAccountId == t.PreviousOwnerId));
+    }
+
     public async Task<string?> Role(int accountId, int branchId)
     {
         if (!await db.StaffAccounts.AnyAsync(a => a.Id == accountId && a.IsActive))

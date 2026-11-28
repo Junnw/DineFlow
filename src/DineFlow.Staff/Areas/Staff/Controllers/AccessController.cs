@@ -113,7 +113,8 @@ public class AccessController(PortalDb db, PortalSecurity security) : Controller
     }
 
     [HttpGet]
-    public IActionResult Transfer() => View();
+    public async Task<IActionResult> Transfer() =>
+        await security.HasPendingOwnershipTransfer(User) ? View() : NotFound();
 
     [HttpPost]
     public async Task<IActionResult> Transfer(string token, string password)
