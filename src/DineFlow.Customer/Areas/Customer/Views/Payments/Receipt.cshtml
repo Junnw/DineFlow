@@ -1,0 +1,18 @@
+@model DineFlow.Models.Payment
+@{ var receipt = DineFlow.Payments.ReceiptText.For(ViewData["Language"] as string); }
+<h1>@receipt.Receipt OD-@Model.OrderId</h1>
+<p>@receipt.Branch: @Model.Order.Attempt.Branch.Name</p>
+<table>
+    <thead><tr><th>@receipt.Item</th><th>@receipt.Quantity</th><th>@receipt.UnitPrice</th><th>@receipt.Subtotal</th></tr></thead>
+    <tbody>
+    @foreach (var line in Model.Order.Lines.OrderBy(l => l.ProductId))
+    {
+        <tr><td>@line.Name · @line.Portion</td><td>@line.Quantity</td><td>@line.UnitPrice.ToString("F2")</td>
+            <td>@((line.Quantity * line.UnitPrice).ToString("F2"))</td></tr>
+    }
+    </tbody>
+</table>
+<p>@receipt.Total: @Model.Currency @Model.Order.Total.ToString("F2")</p>
+<p>@receipt.Paid: @Model.Currency @Model.AmountMyr.ToString("F2") · @receipt.Method(Model.Method)</p>
+<p>@receipt.Reference: @Model.Reference</p>
+<p>@receipt.Confirmed: @Model.ConfirmedAtUtc?.ToOffset(TimeSpan.FromHours(8)).ToString("yyyy-MM-dd HH:mm:ss zzz")</p>

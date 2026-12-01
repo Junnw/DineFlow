@@ -13,8 +13,22 @@ public class PortalDb(DbContextOptions<PortalDb> options) : DbContext(options)
     public DbSet<CheckoutAttempt> CheckoutAttempts => Set<CheckoutAttempt>();
     public DbSet<Order> Orders => Set<Order>();
     public DbSet<OrderLine> OrderLines => Set<OrderLine>();
+    public DbSet<Payment> Payments => Set<Payment>();
     protected override void OnModelCreating(ModelBuilder builder)
     {
+        var payments = builder.Entity<Payment>();
+        payments.HasOne(p => p.Order).WithMany().HasForeignKey(p => p.OrderId).OnDelete(DeleteBehavior.Restrict);
+        payments.HasOne<StaffAccount>().WithMany().HasForeignKey(p => p.ResolvedByStaffAccountId).OnDelete(DeleteBehavior.Restrict);
+        payments.HasIndex(p => p.OrderId, "UX_Payments_PendingOrder").IsUnique().HasFilter("[Status] = 1");
+        payments.HasIndex(p => p.OrderId, "UX_Payments_ConfirmedOrder").IsUnique().HasFilter("[Status] = 2");
+        payments.ToTable(t =>
+        {
+            t.HasCheckConstraint("CK_Payments_Method", "[Method] IN (1, 2, 3)");
+            t.HasCheckConstraint("CK_Payments_Status", "[Status] IN (1, 2, 3, 4)");
+            t.HasCheckConstraint("CK_Payments_Amount", "[AmountMyr] > 0 AND [Currency] = N'MYR'");
+            t.HasCheckConstraint("CK_Payments_Confirmation",
+                "([Status] = 2 AND [ConfirmedAtUtc] IS NOT NULL AND (([Method] = 1 AND [ResolvedByStaffAccountId] IS NOT NULL) OR ([Method] <> 1 AND [ResolvedByStaffAccountId] IS NULL))) OR ([Status] <> 2 AND [ConfirmedAtUtc] IS NULL AND [ResolvedByStaffAccountId] IS NULL)");
+        });
         builder.Entity<Shift>().HasOne(s=>s.Attendance).WithOne().HasForeignKey<Attendance>(a=>a.ShiftId).OnDelete(DeleteBehavior.Restrict);
         builder.Entity<Attendance>().ToTable(t=>t.HasCheckConstraint("CK_Attendance_Order","[CheckedOut] IS NULL OR [CheckedOut] >= [CheckedIn]"));
         builder.Entity<Shift>().ToTable(t=>t.HasCheckConstraint("CK_Shift_End","[End] > [Start]"));

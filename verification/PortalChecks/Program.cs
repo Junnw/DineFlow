@@ -11,6 +11,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 
 const string productionBaseline = "20261123000100_OrderAcknowledgement";
+const string paymentsMigration = "20261201182237_AddOrderPayments";
 if (args.Length == 2 && args[0] == "--write-fresh-sql")
 {
     using var scriptDb = new PortalDb(new DbContextOptionsBuilder<PortalDb>()
@@ -29,9 +30,10 @@ if (args.Length == 2 && args[0] == "--write-fresh-sql")
 }
 var freshOnly = args.Length == 3 && args[2] == "--fresh-install";
 var basketOnly = args.Length == 3 && args[2] == "--session-basket";
+var paymentOnly = args.Length == 3 && args[2] == "--m09";
 var managerOnly = args.Length == 3 && args[2] == "--manager-race";
-if (args.Length != 2 && !managerOnly && !freshOnly && !basketOnly)
-    throw new ArgumentException("Pass the customer and staff publish directories, optionally followed by --manager-race.");
+if (args.Length != 2 && !managerOnly && !freshOnly && !basketOnly && !paymentOnly)
+    throw new ArgumentException("Pass Customer and Staff publish directories, optionally followed by --manager-race, --session-basket, --fresh-install or --m09.");
 
 var customerPublish = Path.GetFullPath(args[0]);
 var staffPublish = Path.GetFullPath(args[1]);
@@ -48,6 +50,13 @@ Process? customerServer = null;
 var password = "Test-" + Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
 try
 {
+    if (paymentOnly)
+    {
+        Console.WriteLine($"Disposable database: {database}");
+        Check(await BootstrapOwner() == 0, "M09 demo fixture bootstrapped");
+        await CheckPayments();
+        return;
+    }
     if (basketOnly)
     {
         Console.WriteLine($"Disposable database: {database}");
@@ -90,12 +99,19 @@ try
             await db.Database.ExecuteSqlRawAsync("IF @@TRANCOUNT > 0 ROLLBACK;");
             await db.Database.CloseConnectionAsync();
         }
+        var paymentScript = await File.ReadAllTextAsync("deployment/sql/upgrade-m09.sql");
+        await db.Database.OpenConnectionAsync();
+        foreach (var batch in Regex.Split(paymentScript, @"^GO\s*$", RegexOptions.Multiline | RegexOptions.IgnoreCase))
+            if (!string.IsNullOrWhiteSpace(batch))
+                await db.Database.ExecuteSqlRawAsync(batch);
+        await db.Database.CloseConnectionAsync();
         Check(await BootstrapOwner() == 0, "Production first Owner initialized");
         Check(await BootstrapOwner() != 0, "Repeated setup rejected");
         var migrations = (await db.Database.GetAppliedMigrationsAsync()).ToArray();
         foreach (var migration in migrations) Console.WriteLine("Migration: " + migration);
-        Check(migrations.Length == 8 && migrations.Last() == productionBaseline, "Eight historical migrations retained");
-        Check(db.Database.GetMigrations().SequenceEqual(migrations), "Production artifact contains exactly the eight applied migrations");
+        Check(migrations.Length == 9 && migrations[^2] == productionBaseline && migrations[^1] == paymentsMigration,
+            "Eight historical migrations and the forward M09 migration applied");
+        Check(db.Database.GetMigrations().SequenceEqual(migrations), "Production artifact matches applied migrations");
         await CheckManagerIndexes();
         Check(await db.Ownerships.CountAsync() == 1 && await db.StaffAccounts.CountAsync() == 1,
             "One Owner and one staff account");
@@ -267,6 +283,8 @@ async Task<int> BootstrapOwner()
 Process StartServer(string directory, string assembly, int port)
 {
     var start = HostProcess(directory, assembly);
+    if (paymentOnly && assembly == "DineFlow.Customer")
+        start.Environment["Payments__EnableDemoSimulation"] = "true";
     start.Environment["ASPNETCORE_URLS"] = $"https://localhost:{port}";
     return Process.Start(start)!;
 }
@@ -433,6 +451,158 @@ static async Task<(int CandidateId, int? Status, string? Redirect, string Detail
         return (candidateId, null, null, "Request timed out or was cancelled", elapsed.ElapsedMilliseconds);
     }
 }
+async Task CheckPayments()
+{
+    const string takeaway = "/Customer/Takeaway";
+    const string customerPayment = "/Customer/Payments";
+    const string staffPayment = "/Staff/Payments";
+    const string operations = "/Staff/Operations";
+    var setapak = await db.Branches.SingleAsync(b => b.BID == "bID5");
+    var other = await db.Branches.SingleAsync(b => b.BID == "bID2");
+    var cashier = Account("cashier@example.invalid");
+    var otherStaff = Account("other-branch@example.invalid");
+    db.StaffBranches.AddRange(
+        new StaffBranch { StaffAccount = cashier, Branch = setapak, Role = "Staff" },
+        new StaffBranch { StaffAccount = otherStaff, Branch = other, Role = "Staff" });
+    await db.SaveChangesAsync();
+    await StartHosts();
+    using var guest = Client(customerPort);
+    using var staff = Client();
+    using var wrongBranch = Client();
+    await Login(staff, cashier.Email, setapak.Id);
+    await Login(wrongBranch, otherStaff.Email, other.Id);
+    Check((await guest.GetAsync(staffPayment)).StatusCode == HttpStatusCode.NotFound, "Customer host rejects Staff Payments");
+
+    async Task StartHosts()
+    {
+        staffServer = StartServer(staffPublish, "DineFlow.Staff", staffPort);
+        customerServer = StartServer(customerPublish, "DineFlow.Customer", customerPort);
+        using var staffProbe = Client();
+        using var guestProbe = Client(customerPort);
+        await WaitForServer(staffProbe, staffServer);
+        await WaitForServer(guestProbe, customerServer);
+    }
+
+    static string Field(string html, string name) => WebUtility.HtmlDecode(Regex.Match(html,
+        $"""name="{name}"[^>]*value="([^"]+)" """.TrimEnd()).Groups[1].Value);
+
+    async Task<Order> NewOrder()
+    {
+        await Post(guest, takeaway, new() { ["bID"] = setapak.BID }, takeaway + "/SelectBranch");
+        await Post(guest, takeaway + "/Menu", new() { ["language"] = "en" }, takeaway + "/SetLanguage");
+        await Post(guest, takeaway + "/Menu", new() { ["productId"] = "SG01", ["quantity"] = "1" }, takeaway + "/Quantity");
+        using var review = await Post(guest, takeaway + "/Menu", new(), takeaway + "/ReviewOrder");
+        var attempt = Field(await review.Content.ReadAsStringAsync(), "id");
+        using var placed = await Post(guest, takeaway + "/Menu", new() { ["id"] = attempt }, takeaway + "/Place");
+        var order = await db.Orders.AsNoTracking().Include(o => o.Lines).SingleAsync(o => o.AttemptId == Guid.Parse(attempt));
+        Check(order.Status == "Received" && (await guest.GetStringAsync(placed.Headers.Location!)).Contains($"OD-{order.Id}"),
+            "Order number and snapshot exist before payment");
+        Check((await guest.GetAsync(Page(order))).StatusCode == HttpStatusCode.Conflict, "Payment requires Staff acceptance");
+        using var accepted = await Post(staff, operations, new() { ["id"] = order.Id.ToString(), ["branchId"] = setapak.Id.ToString() },
+            operations + "/Accept");
+        Check(accepted.StatusCode == HttpStatusCode.Redirect, "Same-branch Staff accepted takeaway order");
+        return order;
+    }
+
+    static string Page(Order order) => $"/Customer/Payments?attemptId={order.AttemptId}";
+    static string Receipt(Order order) => $"/Customer/Payments/Receipt?attemptId={order.AttemptId}";
+    async Task<Dictionary<string, string>> StartForm(Order order, PaymentMethod method) => new()
+    {
+        ["attemptId"] = order.AttemptId.ToString(), ["method"] = method.ToString(),
+        ["requestToken"] = Field(await guest.GetStringAsync(Page(order)), "requestToken")
+    };
+    async Task<Payment> Start(Order order, PaymentMethod method)
+    {
+        var form = await StartForm(order, method);
+        using var first = await Post(guest, Page(order), form, customerPayment + "/Start");
+        using var repeat = await guest.PostAsync(customerPayment + "/Start", new FormUrlEncodedContent(form));
+        Check(first.StatusCode == HttpStatusCode.Redirect && repeat.StatusCode == first.StatusCode,
+            $"{method}: same request key is reusable");
+        return await db.Payments.AsNoTracking().SingleAsync(p => p.OrderId == order.Id && p.Status == PaymentStatus.Pending);
+    }
+    Task<HttpResponseMessage> Simulate(Order order, Payment payment, string scenario) =>
+        Post(guest, takeaway, new() { ["attemptId"] = order.AttemptId.ToString(), ["paymentId"] = payment.Id.ToString(),
+            ["scenario"] = scenario }, customerPayment + "/RunSimulation");
+    Task<HttpResponseMessage> Confirm(HttpClient actor, Order order, Payment payment) =>
+        Post(actor, staffPayment, new() { ["orderId"] = order.Id.ToString(), ["paymentId"] = payment.Id.ToString() },
+            staffPayment + "/ConfirmCash");
+    async Task<Payment> CheckReceipt(Order order, PaymentMethod method)
+    {
+        var confirmed = await db.Payments.AsNoTracking().SingleAsync(p => p.OrderId == order.Id && p.Status == PaymentStatus.Confirmed);
+        var saved = await db.Orders.AsNoTracking().Include(o => o.Lines).SingleAsync(o => o.Id == order.Id);
+        string Snapshot(Order value) => System.Text.Json.JsonSerializer.Serialize(value.Lines.OrderBy(l => l.ProductId));
+        var html = WebUtility.HtmlDecode(await guest.GetStringAsync(Receipt(order)));
+        Check(saved.Status == "Accepted" && saved.Total == order.Total && Snapshot(saved) == Snapshot(order) &&
+            confirmed.Method == method && confirmed.AmountMyr == order.Total && confirmed.Currency == order.Currency &&
+            confirmed.ConfirmedAtUtc.HasValue && html.Contains(confirmed.Reference) && html.Contains($"OD-{order.Id}") &&
+            saved.Lines.All(line => html.Contains(line.Name) && html.Contains(line.UnitPrice.ToString("F2"))),
+            $"{method}: one confirmed payment and receipt from unchanged saved values");
+        return confirmed;
+    }
+
+    var cashOrder = await NewOrder();
+    var tampered = await StartForm(cashOrder, PaymentMethod.Cash);
+    tampered["amountMyr"] = "0.01";
+    using var badAmount = await Post(guest, Page(cashOrder), tampered, customerPayment + "/Start");
+    Check(badAmount.StatusCode == HttpStatusCode.BadRequest && !await db.Payments.AnyAsync(), "Tampered amount saves no payment");
+    var cash = await Start(cashOrder, PaymentMethod.Cash);
+    Check((await guest.GetStringAsync(Page(cashOrder))).Contains("Awaiting cash confirmation.") &&
+        (await Simulate(cashOrder, cash, "Success")).StatusCode == HttpStatusCode.Conflict, "Cash waits for Staff");
+    Check((await Confirm(wrongBranch, cashOrder, cash)).StatusCode == HttpStatusCode.NotFound,
+        "Wrong-branch Staff cannot confirm cash");
+    var cashResults = await Task.WhenAll(Confirm(staff, cashOrder, cash), Confirm(staff, cashOrder, cash));
+    Check(cashResults.All(r => r.StatusCode == HttpStatusCode.Redirect) &&
+        cashResults[0].Headers.Location == cashResults[1].Headers.Location, "Concurrent cash confirmation returns same receipt");
+    var paidCash = await CheckReceipt(cashOrder, PaymentMethod.Cash);
+    Check(paidCash.ResolvedByStaffAccountId == cashier.Id &&
+        (await wrongBranch.GetAsync($"{staffPayment}/Receipt?orderId={cashOrder.Id}")).StatusCode == HttpStatusCode.NotFound,
+        "Cash audit identifies Staff and wrong branch cannot read receipt");
+
+    var cardOrder = await NewOrder();
+    var declined = await Start(cardOrder, PaymentMethod.CardSimulation);
+    Check((await Simulate(cardOrder, declined, "Failure")).StatusCode == HttpStatusCode.Redirect &&
+        await db.Payments.AnyAsync(p => p.Id == declined.Id && p.Status == PaymentStatus.Failed) &&
+        await db.Orders.AnyAsync(o => o.Id == cardOrder.Id && o.Status == "Accepted") &&
+        (await guest.GetAsync(Receipt(cardOrder))).StatusCode == HttpStatusCode.Redirect, "Card decline leaves order Accepted and no receipt");
+    var card = await Start(cardOrder, PaymentMethod.CardSimulation);
+    Check((await Confirm(staff, cardOrder, card)).StatusCode == HttpStatusCode.Conflict &&
+        (await Simulate(cardOrder, card, "Success")).StatusCode == HttpStatusCode.Redirect, "Only simulator confirms Card");
+    await CheckReceipt(cardOrder, PaymentMethod.CardSimulation);
+
+    var gatewayOrder = await NewOrder();
+    var cancelled = await Start(gatewayOrder, PaymentMethod.GatewaySimulation);
+    using var cancellation = await Post(guest, Page(gatewayOrder), new() { ["attemptId"] = gatewayOrder.AttemptId.ToString(),
+        ["paymentId"] = cancelled.Id.ToString() }, customerPayment + "/Cancel");
+    Check(cancellation.StatusCode == HttpStatusCode.Redirect &&
+        await db.Payments.AnyAsync(p => p.Id == cancelled.Id && p.Status == PaymentStatus.Cancelled) &&
+        (await guest.GetAsync(Receipt(gatewayOrder))).StatusCode == HttpStatusCode.Redirect, "Cancelled gateway has no receipt");
+    var gateway = await Start(gatewayOrder, PaymentMethod.GatewaySimulation);
+    Check((await Simulate(gatewayOrder, gateway, "Pending")).StatusCode == HttpStatusCode.Redirect &&
+        await db.Payments.AnyAsync(p => p.Id == gateway.Id && p.Status == PaymentStatus.Pending), "Gateway can remain pending");
+    Check((await Simulate(gatewayOrder, gateway, "Success")).StatusCode == HttpStatusCode.Redirect, "Gateway confirms same pending attempt");
+    var paidGateway = await CheckReceipt(gatewayOrder, PaymentMethod.GatewaySimulation);
+
+    var expiredOrder = await NewOrder();
+    var expiredForm = await StartForm(expiredOrder, PaymentMethod.Cash);
+    await db.CheckoutAttempts.Where(a => a.Id == expiredOrder.AttemptId)
+        .ExecuteUpdateAsync(update => update.SetProperty(a => a.GuestExpiresAtUtc, DateTimeOffset.UtcNow.AddSeconds(-1)));
+    Check((await Post(guest, takeaway, expiredForm, customerPayment + "/Start")).StatusCode == HttpStatusCode.Unauthorized &&
+        !await db.Payments.AnyAsync(p => p.OrderId == expiredOrder.Id), "Expired guest cannot create payment");
+
+    foreach (var host in new[] { staffServer!, customerServer! })
+    {
+        host.Kill(true);
+        await host.WaitForExitAsync();
+        host.Dispose();
+    }
+    await StartHosts();
+    var refreshed = await CheckReceipt(gatewayOrder, PaymentMethod.GatewaySimulation);
+    Check(refreshed.Reference == paidGateway.Reference && refreshed.ConfirmedAtUtc == paidGateway.ConfirmedAtUtc,
+        "Receipt refresh after both hosts restart retains reference and confirmation time");
+    Check(await db.Payments.CountAsync() == 5 && await db.Orders.CountAsync() == 4 && await db.OrderLines.CountAsync() == 4,
+        "Final counts: three confirmed, one failed, one cancelled, four original orders and lines");
+}
+
 async Task CheckBasketRestart()
 {
     const string takeaway = "/Customer/Takeaway";

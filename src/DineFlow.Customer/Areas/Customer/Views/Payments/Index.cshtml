@@ -1,0 +1,50 @@
+@using DineFlow.Models
+@model Payment
+@{ var order = (Order)ViewBag.Order; }
+<h1>Payment for OD-@order.Id</h1>
+<p>@order.Currency @order.Total.ToString("F2")</p>
+@if (Model?.Status == PaymentStatus.Pending)
+{
+    if (Model.Method == PaymentMethod.Cash)
+    {
+        <p>Awaiting cash confirmation.</p>
+    }
+    else if (ViewBag.SimulationEnabled == true)
+    {
+        <h2>@(Model.Method == PaymentMethod.CardSimulation ? "Local card demo" : "Local external gateway demo")</h2>
+        <p role="status">Pending. This demonstration uses no real payment details.</p>
+        <form method="post" asp-action="RunSimulation">
+            <input type="hidden" name="attemptId" value="@order.AttemptId" />
+            <input type="hidden" name="paymentId" value="@Model.Id" />
+            <button name="scenario" value="Success">Simulate success</button>
+            <button name="scenario" value="Failure">@((Model.Method == PaymentMethod.CardSimulation) ? "Simulate decline" : "Simulate failure")</button>
+            @if (Model.Method == PaymentMethod.GatewaySimulation)
+            {
+                <button name="scenario" value="Pending">Keep pending</button>
+            }
+        </form>
+    }
+    if (Model.Method != PaymentMethod.Cash)
+    {
+        <form method="post" asp-action="Cancel">
+            <input type="hidden" name="attemptId" value="@order.AttemptId" />
+            <input type="hidden" name="paymentId" value="@Model.Id" />
+            <button>Cancel simulation</button>
+        </form>
+    }
+}
+else
+{
+    if (Model is not null) { <p role="status">Previous payment: @Model.Status</p> }
+    <form method="post" asp-action="Start">
+        <input type="hidden" name="attemptId" value="@order.AttemptId" />
+        <input type="hidden" name="requestToken" value="@ViewBag.RequestToken" />
+        <button name="method" value="Cash">Cash</button>
+        @if (ViewBag.SimulationEnabled == true)
+        {
+            <button name="method" value="CardSimulation">Card simulation</button>
+            <button name="method" value="GatewaySimulation">External gateway simulation</button>
+        }
+    </form>
+}
+<a asp-controller="Takeaway" asp-action="Confirmation" asp-route-id="@order.AttemptId">Order status</a>

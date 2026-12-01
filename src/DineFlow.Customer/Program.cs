@@ -17,6 +17,7 @@ builder.Services.AddSession(options =>
 });
 builder.Services.AddDataProtection();
 builder.Services.AddScoped<MenuCatalog>();
+builder.Services.AddScoped<DineFlow.Payments.PaymentService>();
 var app = builder.Build();
 app.UseHttpsRedirection();
 app.UseSession();

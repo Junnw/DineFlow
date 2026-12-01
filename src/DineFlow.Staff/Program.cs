@@ -16,6 +16,7 @@ builder.Services.AddDbContext<PortalDb>(options => options.UseSqlServer(connecti
 builder.Services.AddDataProtection().SetApplicationName("DineFlow.Staff");
 
 builder.Services.AddScoped<PortalSecurity>();
+builder.Services.AddScoped<DineFlow.Payments.PaymentService>();
 builder.Services.AddScoped<StaffCookieEvents>();
 builder.Services.AddAuthentication("StaffCookie").AddCookie("StaffCookie", options =>
 {

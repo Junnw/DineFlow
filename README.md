@@ -49,7 +49,7 @@ P07 informs staff manual cookie authentication and branch authorization. P09 inf
 | Manual session closure | Authorized staff close only when all active orders are paid, readiness was published and delivery was recorded. Coordinate closure with concurrent checkout and decide how abandoned orders leave the active set. |
 | Staff access and history | StaffAccount and StaffBranch establish identity, branch membership and role. Filter history at query time by authorized branch. |
 
-See [ERDv2](docs/ERDv2.wsd) for implemented and planned entities. Takeaway checkout persists the order and its lines together and issues the order number before payment. Team persists invitations, acceptance, Manager appointments, replacements and vacancies. Managers schedule their branch employees, Owners can override schedules, and employees view their own shifts and record check-in and check-out. Dine-in table/session handling, payments, kitchen readiness, handoff and table closure remain preview workflows.
+See [ERDv2](docs/ERDv2.wsd) for implemented and planned entities. Takeaway checkout saves the order and its lines together and issues the order number before payment. Staff acceptance unlocks M09 payments and receipts. Team persists invitations, acceptance, Manager appointments, replacements and vacancies. Managers schedule their branch employees, Owners can override schedules, and employees view their own shifts and record check-in and check-out. Dine-in table/session handling, kitchen readiness, handoff and table closure remain preview workflows.
 
 ## Walkthrough
 
@@ -80,7 +80,7 @@ For the saved lecturer demonstration, choose **23 November 2026** in **Week cont
 
 Staff0 can check in from Monday 23 November 2026 at 20:00 inclusive through Tuesday 24 November at 08:00 exclusive, Malaysia time (UTC+8). After checking in, Staff0 can check out even after 08:00. The 22 November observation showed Upcoming with blank actual times and zero attendance rows. Staff0 subsequently completed the manual attendance walkthrough, as reported by the user.
 
-Checkpoint and dated test evidence are in the [canonical progress record](<C:/Users/junnw/Documents/ChatGPT/Web and mobile system design/DineFlow/docs/progress/weekly-progress.md>). The local Team, scheduling and attendance commit is 3c3f594. The Staff takeaway queue and Received → Accepted order acknowledgement are implemented. The Customer confirmation shows the saved status; payment, readiness, dining sessions and table closure remain later work.
+Checkpoint and dated test evidence are in the [canonical progress record](<C:/Users/junnw/Documents/ChatGPT/Web and mobile system design/DineFlow/docs/progress/weekly-progress.md>). The local Team, scheduling and attendance commit is 3c3f594. Customer confirmation shows the saved status and links to payment after Staff accepts. Readiness, dining sessions and table closure remain later work.
 
 ## Takeaway acknowledgement demo
 
@@ -105,4 +105,14 @@ Publish each production host with `dotnet publish src/DineFlow.Customer -c Relea
 
 To deliberately include the draft demo translation migration, publish both hosts and run PortalChecks with `-p:DemoCatalog=true`. This option is for demo verification. A build property applies at compilation, so use clean output directories when publishing different variants.
 
-Regenerate the reviewed SQL after a schema change with `dotnet run --project verification/PortalChecks -c Release -- --write-fresh-sql deployment/sql/fresh-production.sql`, inspect the diff, and run the focused test from the repository root with `dotnet run --project verification/PortalChecks -c Release -- CustomerPublishDirectory StaffPublishDirectory --fresh-install`. It uses a generated disposable LocalDB database and deletes it in its cleanup path.
+After applying the eight-migration baseline, apply `deployment/sql/upgrade-m09.sql` to the same fresh database before first-Owner setup. The forward script adds the Payment table and migration history entry. For existing databases, review the applied migration history and rehearse on a restored copy before applying the pending M09 migration.
+
+Regenerate the reviewed baseline with `dotnet run --project verification/PortalChecks -c Release -- --write-fresh-sql deployment/sql/fresh-production.sql`, inspect the diff, and run the focused test from the repository root with `dotnet run --project verification/PortalChecks -c Release -- CustomerPublishDirectory StaffPublishDirectory --fresh-install`. It uses a generated disposable LocalDB database and deletes it in its cleanup path.
+
+## M09 takeaway demonstration
+
+Publish both demo hosts with `-p:DemoCatalog=true` and point them at the same isolated demo database. Set `Payments__EnableDemoSimulation=true` on Customer. Submit a Setapak takeaway order and record its OD number. Accept it in Staff Operations, then refresh Customer confirmation and open **Payment and receipt**.
+
+For Cash, select Cash and confirm it from Staff Payments as an authorized branch operator. For Card or External Gateway simulation, select the method and choose a local demo outcome. Electronic success confirms within the simulation. The receipt displays the saved order and line values alongside the payment reference. The fulfillment state stays Accepted.
+
+Run the focused disposable test with `dotnet run --project verification/PortalChecks -c Release -p:DemoCatalog=true -- CustomerPublishDirectory StaffPublishDirectory --m09`.

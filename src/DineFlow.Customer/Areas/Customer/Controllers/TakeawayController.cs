@@ -13,22 +13,14 @@ namespace DineFlow.Areas.Customer.Controllers;
 [Area("Customer"), AutoValidateAntiforgeryToken, ResponseCache(NoStore=true, Location=ResponseCacheLocation.None)]
 public class TakeawayController(PortalDb db, MenuCatalog catalog, IDataProtectionProvider protection) : Controller
 {
-    const string GuestCookie = "__Host-DineFlowGuest";
+    const string GuestCookie = GuestAccess.Cookie;
     private string LanguageCode => CustomerLanguage.Read(Request) ?? "en";
-    record Guest(string Secret, DateTimeOffset Expires);
-    IDataProtector Protector => protection.CreateProtector("DineFlow.Customer.Guest.v1");
-    static string Hash(string text) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
-    Guest? Visitor()
-    {
-        if (!Request.Cookies.TryGetValue(GuestCookie, out var value)) return null;
-        try {
-            var guest = JsonSerializer.Deserialize<Guest>(Protector.Unprotect(value));
-            return guest?.Expires > DateTimeOffset.UtcNow ? guest : null;
-        } catch (CryptographicException) { return null; } catch (JsonException) { return null; }
-    }
+    IDataProtector Protector => GuestAccess.Protector(protection);
+    static string Hash(string text) => GuestAccess.Hash(text);
+    GuestAccess.Credential? Visitor() => GuestAccess.Read(Request, protection);
     Basket? Current => JsonSerializer.Deserialize<Basket>(HttpContext.Session.GetString("basket") ?? "null");
     void Save(Basket b) => HttpContext.Session.SetString("basket",JsonSerializer.Serialize(b));
-    static string Recovery(Guest g, Guid revision) => Convert.ToHexString(HMACSHA256.HashData(Convert.FromHexString(g.Secret), revision.ToByteArray()))[..32];
+    static string Recovery(GuestAccess.Credential g, Guid revision) => Convert.ToHexString(HMACSHA256.HashData(Convert.FromHexString(g.Secret), revision.ToByteArray()))[..32];
     static string Fingerprint(Basket b, string version) => Hash(JsonSerializer.Serialize(new { b.Branch, Version = version, Items=b.Items.OrderBy(k=>k.Key,StringComparer.Ordinal) }));
     public async Task<IActionResult> Index(bool basketLost = false)
     {
@@ -57,7 +49,7 @@ public class TakeawayController(PortalDb db, MenuCatalog catalog, IDataProtectio
     {
         if (!await db.Branches.AnyAsync(b=>b.BID==bID && b.IsActive)) return BadRequest("Choose an active branch.");
         if (Visitor() is null) {
-            var guest=new Guest(Convert.ToHexString(RandomNumberGenerator.GetBytes(32)),DateTimeOffset.UtcNow.AddHours(5));
+            var guest=new GuestAccess.Credential(Convert.ToHexString(RandomNumberGenerator.GetBytes(32)),DateTimeOffset.UtcNow.AddHours(5));
             Response.Cookies.Append(GuestCookie,Protector.Protect(JsonSerializer.Serialize(guest)),new CookieOptions { Secure=true,HttpOnly=true,SameSite=SameSiteMode.Strict,Path="/",Expires=guest.Expires });
         }
         Save(new Basket(bID,Guid.NewGuid(),new()));

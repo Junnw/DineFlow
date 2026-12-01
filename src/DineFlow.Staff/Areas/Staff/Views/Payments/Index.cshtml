@@ -1,12 +1,37 @@
-@{
-    ViewData["Title"] = "Payments and receipts";
-}
-<p class="eyebrow">Staff · M09</p>
+@using DineFlow.Models
+@model IReadOnlyList<Order>
 <h1>Payments and receipts</h1>
-<p>Confirm payment for an existing order before the paid receipt becomes available.</p>
-<section class="panel">
-    <h2>Awaiting payment</h2>
-    <p>No saved orders awaiting payment.</p><button class="button" type="button" disabled>Confirm payment</button>
-</section>
-<p>Data needed: Order · OrderLine · Payment</p>
-<p><a asp-controller="Home" asp-action="Index">Back to staff workspace</a></p>
+@if (User.IsInRole("Owner"))
+{
+    <form method="get" asp-action="Index">
+        <label>Branch <select name="branchId">
+        @foreach (var branch in (IEnumerable<Branch>)ViewBag.Branches)
+        {
+            <option value="@branch.Id" selected="@(ViewBag.BranchId == branch.Id)">@branch.Name</option>
+        }
+        </select></label>
+        <button>View payments</button>
+    </form>
+}
+@if (ViewBag.BranchId is null) { <p>Select an active branch.</p> }
+else if (Model.Count == 0) { <p>No accepted takeaway orders.</p> }
+@foreach (var order in Model)
+{
+    var payment = ((IReadOnlyDictionary<long, Payment>)ViewBag.Payments).GetValueOrDefault(order.Id);
+    <section class="panel">
+        <h2>OD-@order.Id</h2>
+        <p>@order.Currency @order.Total.ToString("F2") · @(payment is null ? "Awaiting method selection" : $"{payment.Method} · {payment.Status}")</p>
+        @if (payment is { Method: PaymentMethod.Cash, Status: PaymentStatus.Pending })
+        {
+            <form method="post" asp-action="ConfirmCash">
+                <input type="hidden" name="orderId" value="@order.Id" />
+                <input type="hidden" name="paymentId" value="@payment.Id" />
+                <button>Confirm cash received</button>
+            </form>
+        }
+        @if (payment?.Status == PaymentStatus.Confirmed)
+        {
+            <a asp-action="Receipt" asp-route-orderId="@order.Id">View receipt</a>
+        }
+    </section>
+}

@@ -75,7 +75,7 @@ entity "MenuItem" as MenuItem #FFF0CC {
   * IsAvailable : bool
 }
 entity "Order" as CustomerOrder #FFF0CC {
-  * OrderId : int <<PK>>
+  * OrderId : bigint <<PK>>
   * BranchId : int <<FK>>
   DiningSessionId : int <<FK>>
   * OrderNumber : string <<UQ>>
@@ -89,18 +89,24 @@ entity "Order" as CustomerOrder #FFF0CC {
   HandedOffAtUtc : datetimeoffset
 }
 entity "OrderLine" as OrderLine #FFF0CC {
-  * OrderId : int <<PK,FK>>
+  * OrderId : bigint <<PK,FK>>
   * MenuItemId : int <<PK,FK>>
   * Quantity : int
   * ItemNameSnapshot : string
   * UnitPriceMyr : decimal(10,2)
 }
-entity "Payment" as Payment #FFF0CC {
-  * OrderId : int <<PK,FK>>
-  * ConfirmedByStaffAccountId : int <<FK>>
+entity "Payment" as Payment #D5F5E3 {
+  * Id : bigint <<PK>>
+  * OrderId : bigint <<FK>>
+  * RequestKey : guid <<UQ>>
   * Method : enum
-  * AmountMyr : decimal(12,2)
-  * ConfirmedAtUtc : datetimeoffset
+  * Status : enum
+  * AmountMyr : decimal(18,2)
+  * Currency : nvarchar(3)
+  * Reference : nvarchar(36) <<UQ>>
+  * CreatedAtUtc : datetimeoffset
+  ConfirmedAtUtc : datetimeoffset
+  ResolvedByStaffAccountId : int <<FK>>
 }
 StaffAccount ||--o{ StaffBranch
 Branch ||--o{ StaffBranch
@@ -117,10 +123,14 @@ Branch ||--o{ CustomerOrder
 DiningSession |o--|{ CustomerOrder : dine-in only
 CustomerOrder ||--|{ OrderLine
 MenuItem ||--o{ OrderLine
-CustomerOrder ||--o| Payment
-StaffAccount ||--o{ Payment : confirms
+CustomerOrder ||--o{ Payment : attempts
+StaffAccount |o--o{ Payment : confirms cash
+note right of Payment
+  One Pending and one Confirmed maximum per order
+  Restrictive foreign keys preserve history
+end note
 legend
-  Green entities are implemented in the staff database.
+  Green entities are implemented in the shared database.
   Amber entities are the planned operational schema.
   Composite PK fields resolve staff/branch and order/item many-to-many.
   Ownership has one fixed row after local initialization.
