@@ -1,3 +1,13 @@
 @model IEnumerable<DineFlow.Models.Branch>
 <h1>Takeaway</h1>
+@if (ViewBag.BasketLost == true)
+{
+    var message = (ViewData["Language"] as string) switch
+    {
+        "ms" => "Bakul anda tidak lagi tersedia. Pilih cawangan untuk bermula semula.",
+        "zh-Hans" => "您的购物篮已失效。请选择分店重新开始。",
+        _ => "Your basket is no longer available. Select a branch to start again."
+    };
+    <p role="status">@message</p>
+}
 <form asp-action="SelectBranch" method="post"><label>Collection branch <select name="bID">@foreach(var b in Model){<option value="@b.BID">@b.Name</option>}</select></label><button>Select branch</button></form>

@@ -13,6 +13,9 @@ public static class OwnerSetup
     {
         using var scope = services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<PortalDb>();
+        var environment = scope.ServiceProvider.GetRequiredService<IHostEnvironment>();
+        if (environment.IsProduction() && (await db.Database.GetPendingMigrationsAsync()).Any())
+            throw new InvalidOperationException("Apply the reviewed production database script before first-Owner setup.");
         await db.Database.MigrateAsync();
         if (await db.Ownerships.AnyAsync())
             throw new InvalidOperationException("Ownership has already been initialized.");

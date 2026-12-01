@@ -1,0 +1,11 @@
+@{ var language = (string?)ViewData["Language"] ?? "en"; }
+<form asp-action="SetLanguage" method="post" class="language-switcher">
+    <input type="hidden" name="returnUrl" value="@(ViewData["LanguageReturnUrl"] ?? $"{Context.Request.Path}{Context.Request.QueryString}")" />
+    <label for="language-switch">@DineFlow.Checkout.CustomerMenuText.For(language).Language</label>
+    <select id="language-switch" name="language">
+        <option value="en" selected="@(language == "en")">English</option>
+        <option value="ms" selected="@(language == "ms")">Bahasa Melayu</option>
+        <option value="zh-Hans" selected="@(language == "zh-Hans")">简体中文</option>
+    </select>
+    <button>@(language == "ms" ? "Tukar bahasa" : language == "zh-Hans" ? "切换语言" : "Change language")</button>
+</form>

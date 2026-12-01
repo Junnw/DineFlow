@@ -1,0 +1,18 @@
+@{ ViewData["Title"] = "Choose menu language"; }
+<section class="language-overlay" role="dialog" aria-modal="true" aria-labelledby="language-heading" aria-describedby="language-help">
+    <div class="language-panel">
+        <h1 id="language-heading">Choose your menu language</h1>
+        <p id="language-help">Select a language to load the takeaway menu.</p>
+        <form asp-action="SetLanguage" method="post">
+            <input type="hidden" name="returnUrl" value="@Url.Action("Menu", "Takeaway", new { area = "Customer" })" />
+            <label for="menu-language">Language</label>
+            <select id="menu-language" name="language" required>
+                <option value="en">English</option>
+                <option value="ms">Bahasa Melayu</option>
+                <option value="zh-Hans">简体中文</option>
+            </select>
+            <button>Continue to menu</button>
+        </form>
+    </div>
+</section>
+<script src="~/js/menu-language.js" asp-append-version="true" defer></script>

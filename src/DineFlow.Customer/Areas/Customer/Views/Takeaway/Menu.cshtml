@@ -1,10 +1,11 @@
 @model IEnumerable<DineFlow.Checkout.Product>
-@{ var basket=(DineFlow.Checkout.Basket)ViewBag.Basket; }
-<h1>Takeaway menu</h1>
+@{ var basket=(DineFlow.Checkout.Basket)ViewBag.Basket; var text=DineFlow.Checkout.CustomerMenuText.For((string)ViewData["Language"]!); }
+@await Html.PartialAsync("_LanguageSwitcher")
+<h1>@text.Menu</h1>
 @foreach(var p in Model){
 <form method="post" asp-action="Quantity"><h2>@p.Name</h2><p>@p.Description</p><p>@p.Portion · RM @p.Price.ToString("F2")</p>
-<input type="hidden" name="productId" value="@p.Id"/><label>Quantity (0 removes) <input type="number" name="quantity" min="0" max="2" value="@basket.Items.GetValueOrDefault(p.Id)"/></label><button>Update basket</button></form>
+<input type="hidden" name="productId" value="@p.Id"/><label>@text.Quantity <input type="number" name="quantity" min="0" max="2" value="@basket.Items.GetValueOrDefault(p.Id)"/></label><button>@text.UpdateBasket</button></form>
 }
-<form method="post" asp-action="ReviewOrder"><button>Review takeaway order</button></form>
+<form method="post" asp-action="ReviewOrder"><button>@text.ReviewOrder</button></form>
 @foreach(var id in basket.Items.Keys.Except(Model.Select(p=>p.Id))){
-<form method="post" asp-action="Quantity"><input type="hidden" name="productId" value="@id"/><input type="hidden" name="quantity" value="0"/><button>Remove unavailable item @id</button></form>}
+<form method="post" asp-action="Quantity"><input type="hidden" name="productId" value="@id"/><input type="hidden" name="quantity" value="0"/><button>@text.RemoveUnavailable @id</button></form>}

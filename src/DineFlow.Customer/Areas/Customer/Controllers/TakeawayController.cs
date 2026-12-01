@@ -14,6 +14,7 @@ namespace DineFlow.Areas.Customer.Controllers;
 public class TakeawayController(PortalDb db, MenuCatalog catalog, IDataProtectionProvider protection) : Controller
 {
     const string GuestCookie = "__Host-DineFlowGuest";
+    private string LanguageCode => CustomerLanguage.Read(Request) ?? "en";
     record Guest(string Secret, DateTimeOffset Expires);
     IDataProtector Protector => protection.CreateProtector("DineFlow.Customer.Guest.v1");
     static string Hash(string text) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
@@ -29,7 +30,28 @@ public class TakeawayController(PortalDb db, MenuCatalog catalog, IDataProtectio
     void Save(Basket b) => HttpContext.Session.SetString("basket",JsonSerializer.Serialize(b));
     static string Recovery(Guest g, Guid revision) => Convert.ToHexString(HMACSHA256.HashData(Convert.FromHexString(g.Secret), revision.ToByteArray()))[..32];
     static string Fingerprint(Basket b, string version) => Hash(JsonSerializer.Serialize(new { b.Branch, Version = version, Items=b.Items.OrderBy(k=>k.Key,StringComparer.Ordinal) }));
-    public async Task<IActionResult> Index() => View(await db.Branches.Where(b=>b.IsActive).OrderBy(b=>b.BID).ToListAsync());
+    public async Task<IActionResult> Index(bool basketLost = false)
+    {
+        ViewBag.BasketLost = basketLost;
+        ViewData["Language"] = LanguageCode;
+        return View(await db.Branches.Where(b => b.IsActive).OrderBy(b => b.BID).ToListAsync());
+    }
+
+    private IActionResult RecoverBasket() => RedirectToAction(nameof(Index), new { basketLost = true });
+    [HttpGet]
+    public IActionResult Language() => View();
+
+    [HttpPost]
+    public IActionResult SetLanguage(string language,string? returnUrl)
+    {
+        if (!CustomerLanguage.IsSupported(language)) return BadRequest("Choose a supported language.");
+        Response.Cookies.Append(CustomerLanguage.CookieName,language,new CookieOptions {
+            Secure=true,HttpOnly=true,SameSite=SameSiteMode.Lax,Path="/"
+        });
+        return Url.IsLocalUrl(returnUrl) && returnUrl.StartsWith("/Customer/Takeaway",StringComparison.OrdinalIgnoreCase)
+            ? LocalRedirect(returnUrl)
+            : RedirectToAction(nameof(Menu));
+    }
     [HttpPost]
     public async Task<IActionResult> SelectBranch(string bID)
     {
@@ -42,17 +64,22 @@ public class TakeawayController(PortalDb db, MenuCatalog catalog, IDataProtectio
         return RedirectToAction(nameof(Menu));
     }
     public async Task<IActionResult> Menu() {
-        if (Visitor() is null || Current is null) return RedirectToAction(nameof(Index));
-        ViewBag.Basket=Current;
-        var products = await catalog.Read(Current.Branch, Request);
+        var basket = Current;
+        if (basket is null) return Visitor() is null ? RedirectToAction(nameof(Index)) : RecoverBasket();
+        if (Visitor() is null) return RecoverBasket();
+        if (CustomerLanguage.Read(Request) is null) return View("Language");
+        ViewData["Language"] = LanguageCode;
+        ViewBag.Basket=basket;
+        var products = await catalog.Read(basket.Branch, LanguageCode);
         return View(products.Values);
     }
     [HttpPost]
     public async Task<IActionResult> Quantity(string productId,int quantity)
     {
         var b=Current;
-        if (Visitor() is null || b is null) return Unauthorized();
-        if (!ModelState.IsValid || (quantity != 0 && !(await catalog.Read(b.Branch, Request)).ContainsKey(productId)) || quantity is <0 or >2) return BadRequest("Choose 1 or 2, or 0 to remove.");
+        if (Visitor() is null || b is null) return RecoverBasket();
+        if (!ModelState.IsValid || (quantity != 0 && !(await catalog.Read(b.Branch, LanguageCode)).ContainsKey(productId)) || quantity is <0 or >2)
+            return BadRequest(LanguageCode switch { "ms" => "Pilih 1 atau 2, atau 0 untuk buang.", "zh-Hans" => "请选择1或2，输入0可移除。", _ => "Choose 1 or 2, or 0 to remove." });
         if (b.Items.GetValueOrDefault(productId)!=quantity) {
             if(quantity==0) b.Items.Remove(productId); else b.Items[productId]=quantity;
             Save(b with {Revision=Guid.NewGuid()});
@@ -68,10 +95,10 @@ public class TakeawayController(PortalDb db, MenuCatalog catalog, IDataProtectio
     public async Task<IActionResult> ReviewOrder()
     {
         var g=Visitor(); var b=Current;
-        if(g is null || b is null) return Unauthorized();
+        if(g is null || b is null) return RecoverBasket();
         var branch=await db.Branches.SingleOrDefaultAsync(x=>x.BID==b.Branch && x.IsActive);
-        var products = await catalog.Read(b.Branch, Request);
-        if(branch is null || !Valid(b,products)) return BadRequest("Choose a branch and at least one item.");
+        var products = await catalog.Read(b.Branch, LanguageCode);
+        if(branch is null || !Valid(b,products)) return BadRequest(LanguageCode switch { "ms" => "Pilih cawangan dan sekurang-kurangnya satu item.", "zh-Hans" => "请选择分店和至少一件商品。", _ => "Choose a branch and at least one item." });
         var version = MenuCatalog.Version(b,products);
         var owner=Hash(g.Secret);
         var attempt=await db.CheckoutAttempts.SingleOrDefaultAsync(a=>a.Id==b.Revision);
@@ -96,6 +123,7 @@ public class TakeawayController(PortalDb db, MenuCatalog catalog, IDataProtectio
             }
         }
         if(attempt.GuestHash!=owner || attempt.RequestHash!=Fingerprint(b,version)) return Conflict();
+        ViewData["Language"] = LanguageCode;
         return View(new Review(attempt.Id,code,Lines(b,products)));
     }
     [HttpPost]
@@ -108,8 +136,8 @@ public class TakeawayController(PortalDb db, MenuCatalog catalog, IDataProtectio
         if(a is null || a.GuestHash!=Hash(g.Secret) || DateTimeOffset.UtcNow>=a.GuestExpiresAtUtc) return Unauthorized();
         if(a.State==AttemptState.Committed) return RedirectToAction(nameof(Confirmation),new {id});
         var b=Current;
-        if (b is null) return Conflict("Review your current basket.");
-        var products = await catalog.Read(b.Branch, Request);
+        if (b is null) return RecoverBasket();
+        var products = await catalog.Read(b.Branch, LanguageCode);
         if (!Valid(b,products)) return Conflict("An item is unavailable. Update your basket before ordering.");
         var version = MenuCatalog.Version(b,products);
         if(a.State!=AttemptState.Open || b.Revision!=a.Revision || a.RequestHash!=Fingerprint(b,version) || !await db.Branches.AnyAsync(x=>x.Id==a.BranchId && x.BID==b.Branch && x.IsActive)) return Conflict("Review your current basket.");
@@ -121,6 +149,7 @@ public class TakeawayController(PortalDb db, MenuCatalog catalog, IDataProtectio
             await tx.CommitAsync();
         } catch (Exception ex) when (ex is DbUpdateException or System.Data.Common.DbException or TimeoutException) {
             Response.StatusCode=503;
+            ViewData["Language"] = LanguageCode;
             return View("Retry", id);
         }
         return RedirectToAction(nameof(Confirmation),new {id});
@@ -130,6 +159,7 @@ public class TakeawayController(PortalDb db, MenuCatalog catalog, IDataProtectio
         var g=Visitor(); if(g is null) return Unauthorized();
         var owner=Hash(g.Secret);
         var o=await db.Orders.AsNoTracking().SingleOrDefaultAsync(o=>o.AttemptId==id && o.Attempt.GuestHash==owner && o.Attempt.GuestExpiresAtUtc>DateTimeOffset.UtcNow);
+        ViewData["Language"] = LanguageCode;
         return o is null ? NotFound() : View(o);
     }
 }

@@ -1,6 +1,8 @@
 @model DineFlow.Checkout.Review
-<h1>Review takeaway order</h1>
+@{ var text=DineFlow.Checkout.CustomerMenuText.For((string)ViewData["Language"]!); ViewData["LanguageReturnUrl"] = Url.Action("Menu", "Takeaway", new { area = "Customer" }); }
+@await Html.PartialAsync("_LanguageSwitcher")
+<h1>@text.ReviewHeading</h1>
 @foreach(var l in Model.Lines){<p>@l.Name · @l.Portion × @l.Quantity · RM @((l.Quantity*l.UnitPrice).ToString("F2"))</p>}
-<p>Total RM @Model.Lines.Sum(l=>l.Quantity*l.UnitPrice).ToString("F2")</p>
-<p>Keep this private recovery code for help at the collection branch: <strong>@Model.RecoveryCode</strong></p>
-<form asp-action="Place" method="post"><input name="id" type="hidden" value="@Model.AttemptId"/><button>Place order</button></form>
+<p>@text.Total RM @Model.Lines.Sum(l=>l.Quantity*l.UnitPrice).ToString("F2")</p>
+<p>@text.RecoveryInstruction <strong>@Model.RecoveryCode</strong></p>
+<form asp-action="Place" method="post"><input name="id" type="hidden" value="@Model.AttemptId"/><button>@text.PlaceOrder</button></form>

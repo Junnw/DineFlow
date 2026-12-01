@@ -10,8 +10,28 @@ using DineFlow.Security;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 
-if (args.Length != 2)
-    throw new ArgumentException("Pass the customer and staff publish directories.");
+const string productionBaseline = "20261123000100_OrderAcknowledgement";
+if (args.Length == 2 && args[0] == "--write-fresh-sql")
+{
+    using var scriptDb = new PortalDb(new DbContextOptionsBuilder<PortalDb>()
+        .UseSqlServer("Server=(localdb)\\MSSQLLocalDB;Database=UnusedScriptGeneration;Integrated Security=true").Options);
+    var sql = scriptDb.GetService<IMigrator>().GenerateScript("0", productionBaseline,
+        MigrationsSqlGenerationOptions.NoTransactions);
+    var seedStart = sql.IndexOf("INSERT Products (", StringComparison.Ordinal);
+    var seedEnd = sql.IndexOf("DECLARE @missing", seedStart, StringComparison.Ordinal);
+    if (seedStart < 0 || seedEnd < seedStart)
+        throw new InvalidOperationException("Historical demo seed boundaries changed. Review the generated script.");
+    sql = sql.Remove(seedStart, seedEnd - seedStart);
+    sql = "SET XACT_ABORT ON;\nBEGIN TRANSACTION;\nIF EXISTS (SELECT 1 FROM sys.tables WHERE is_ms_shipped = 0)\n"
+        + "    THROW 51010, 'Fresh installation requires an empty database.', 1;\nGO\n" + sql + "\nCOMMIT;\nGO\n";
+    await File.WriteAllTextAsync(args[1], sql);
+    return;
+}
+var freshOnly = args.Length == 3 && args[2] == "--fresh-install";
+var basketOnly = args.Length == 3 && args[2] == "--session-basket";
+var managerOnly = args.Length == 3 && args[2] == "--manager-race";
+if (args.Length != 2 && !managerOnly && !freshOnly && !basketOnly)
+    throw new ArgumentException("Pass the customer and staff publish directories, optionally followed by --manager-race.");
 
 var customerPublish = Path.GetFullPath(args[0]);
 var staffPublish = Path.GetFullPath(args[1]);
@@ -28,6 +48,84 @@ Process? customerServer = null;
 var password = "Test-" + Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
 try
 {
+    if (basketOnly)
+    {
+        Console.WriteLine($"Disposable database: {database}");
+        Check(await BootstrapOwner() == 0, "Demo fixture bootstrapped");
+        staffServer = StartServer(staffPublish, "DineFlow.Staff", staffPort);
+        customerServer = StartServer(customerPublish, "DineFlow.Customer", customerPort);
+        using var staffProbe = Client();
+        using var customerProbe = Client(customerPort);
+        await WaitForServer(staffProbe, staffServer);
+        await WaitForServer(customerProbe, customerServer);
+        await CheckBasketRestart();
+        Console.WriteLine("Approach 1 session-basket verification passed.");
+        return;
+    }
+    if (freshOnly)
+    {
+        Console.WriteLine($"Disposable database: {database}");
+        Check(await BootstrapOwner() != 0, "Production bootstrap rejects unapplied schema");
+        // Create only the database. The reviewed script must create all application objects.
+        await db.GetService<Microsoft.EntityFrameworkCore.Storage.IRelationalDatabaseCreator>().CreateAsync();
+        var script = await File.ReadAllTextAsync("deployment/sql/fresh-production.sql");
+        await db.Database.OpenConnectionAsync();
+        foreach (var batch in Regex.Split(script, @"^GO\s*$", RegexOptions.Multiline | RegexOptions.IgnoreCase))
+            if (!string.IsNullOrWhiteSpace(batch))
+                await db.Database.ExecuteSqlRawAsync(batch);
+        await db.Database.CloseConnectionAsync();
+        await db.Database.OpenConnectionAsync();
+        try
+        {
+            await db.Database.ExecuteSqlRawAsync(Regex.Split(script, @"^GO\s*$",
+                RegexOptions.Multiline | RegexOptions.IgnoreCase)[0]);
+            throw new InvalidOperationException("Fresh script accepted an existing schema.");
+        }
+        catch (Microsoft.Data.SqlClient.SqlException error) when (error.Number == 51010)
+        {
+            Console.WriteLine("PASS Fresh script rejects existing schema with SQL 51010");
+        }
+        finally
+        {
+            await db.Database.ExecuteSqlRawAsync("IF @@TRANCOUNT > 0 ROLLBACK;");
+            await db.Database.CloseConnectionAsync();
+        }
+        Check(await BootstrapOwner() == 0, "Production first Owner initialized");
+        Check(await BootstrapOwner() != 0, "Repeated setup rejected");
+        var migrations = (await db.Database.GetAppliedMigrationsAsync()).ToArray();
+        foreach (var migration in migrations) Console.WriteLine("Migration: " + migration);
+        Check(migrations.Length == 8 && migrations.Last() == productionBaseline, "Eight historical migrations retained");
+        Check(db.Database.GetMigrations().SequenceEqual(migrations), "Production artifact contains exactly the eight applied migrations");
+        await CheckManagerIndexes();
+        Check(await db.Ownerships.CountAsync() == 1 && await db.StaffAccounts.CountAsync() == 1,
+            "One Owner and one staff account");
+        Check(await db.Branches.CountAsync() == 5 && await db.Products.CountAsync() == 0,
+            "Five branches and zero products");
+        Console.WriteLine("Counts: Owners=1 StaffAccounts=1 Branches=5 Products=0");
+        customerServer = StartServer(customerPublish, "DineFlow.Customer", customerPort);
+        using var emptyCustomer = Client(customerPort);
+        await WaitForServer(emptyCustomer, customerServer);
+        await Post(emptyCustomer, "/Customer/Takeaway", new(){["bID"]="bID5"}, "/Customer/Takeaway/SelectBranch");
+        await Post(emptyCustomer, "/Customer/Takeaway/Menu", new(){["language"]="en"}, "/Customer/Takeaway/SetLanguage");
+        var emptyMenuHtml = await emptyCustomer.GetStringAsync("/Customer/Takeaway/Menu");
+        Check(emptyMenuHtml.Contains("Takeaway menu") && !emptyMenuHtml.Contains("name=\"productId\""), "Empty Customer menu loads");
+        return;
+    }
+    if (managerOnly)
+    {
+        Check(await BootstrapOwner() == 0, "Disposable fixture bootstraps Owner");
+        Console.WriteLine($"Disposable database: {database}");
+        await CheckManagerIndexes();
+        var fixtureOwner = await db.StaffAccounts.AsNoTracking().SingleAsync();
+        var vacantBranch = await db.Branches.AsNoTracking().SingleAsync(b => b.BID == "bID2");
+        staffServer = StartServer(staffPublish, "DineFlow.Staff", staffPort);
+        using var raceOwner = Client();
+        await WaitForServer(raceOwner, staffServer);
+        await Login(raceOwner, fixtureOwner.Email, 0);
+        await CheckAppointmentRace(raceOwner, vacantBranch.Id);
+        return;
+    }
+
     await CheckLegacyMigration();
     Check(await BootstrapOwner() == 0, "Staff CLI bootstraps first Owner");
     Check(await BootstrapOwner() != 0, "Staff CLI rejects a second bootstrap");
@@ -97,17 +195,10 @@ try
     Check(response.StatusCode == HttpStatusCode.Redirect, "Invitation accepted");
     response = await Post(recipient, "/Staff/Access/Accept", fields);
     Check((await response.Content.ReadAsStringAsync()).Contains("invalid, expired or revoked"), "Invitation replay rejected");
-    var candidateA=Account("manager-a@example.invalid");
-    var candidateB=Account("manager-b@example.invalid");
-    db.AddRange(candidateA,candidateB);
-    await db.SaveChangesAsync();
-    Task<HttpResponseMessage> Assign(int branchId,int expected,int incoming) => Post(ownerClient,"/Staff/Team",
-        new(){["branchId"]=branchId.ToString(),["expectedId"]=expected.ToString(),["incomingId"]=incoming.ToString()},"/Staff/Team/AssignManager");
-    var race=await Task.WhenAll(Assign(otherBranch.Id,0,candidateA.Id),Assign(otherBranch.Id,0,candidateB.Id));
-    Check(race.Count(r=>r.StatusCode==HttpStatusCode.Redirect)==1 && race.Count(r=>r.StatusCode==HttpStatusCode.Conflict)==1,"Exactly one competing Owner appointment succeeds");
+    var (winner, loser) = await CheckAppointmentRace(ownerClient, otherBranch.Id);
+    Task<HttpResponseMessage> Assign(int branchId,int expected,int incoming) =>
+        AssignManager(ownerClient, branchId, expected, incoming);
     async Task<int> ManagerAt(int id) => await db.StaffBranches.AsNoTracking().Where(m=>m.BranchId==id && m.IsActive && m.Role=="Manager").Select(m=>m.StaffAccountId).SingleOrDefaultAsync();
-    var winner=await ManagerAt(otherBranch.Id);
-    var loser=winner==candidateA.Id?candidateB.Id:candidateA.Id;
     var third=(await db.Branches.SingleAsync(b=>b.BID=="bID3")).Id;
     Check((await Assign(third,0,winner)).StatusCode==HttpStatusCode.Conflict && await ManagerAt(third)==0,"A Manager cannot manage a second branch");
     Check((await Assign(otherBranch.Id,winner,loser)).StatusCode==HttpStatusCode.Redirect && await ManagerAt(otherBranch.Id)==loser,"Atomic Manager replacement");
@@ -134,6 +225,7 @@ try
     staff.IsActive = false;
     await db.SaveChangesAsync();
     Check((await staffClient.GetAsync("/Staff")).StatusCode == HttpStatusCode.Redirect, "Suspension invalidates existing cookie");
+    await CheckBasketRestart();
     Console.WriteLine("All portal checks passed.");
 }
 finally
@@ -147,8 +239,11 @@ finally
             await process.WaitForExitAsync();
         }
     }
-    // Delete only this run's randomly named isolated test database.
-    await db.Database.EnsureDeletedAsync();
+    // A retained run can also supply catalog fixtures for browser verification.
+    if (Environment.GetEnvironmentVariable("DINEFLOW_KEEP_VERIFICATION_DATABASE") == "1")
+        Console.WriteLine($"Retained verification database: {database}");
+    else
+        await db.Database.EnsureDeletedAsync();
 }
 
 async Task<int> BootstrapOwner()
@@ -156,6 +251,11 @@ async Task<int> BootstrapOwner()
     var start = HostProcess(staffPublish, "DineFlow.Staff");
     start.ArgumentList.Add("--setup-owner");
     start.RedirectStandardInput = true;
+    if (!freshOnly)
+    {
+        start.Environment["ASPNETCORE_ENVIRONMENT"] = "Development";
+        start.Environment["DOTNET_ENVIRONMENT"] = "Development";
+    }
     using var process = Process.Start(start)!;
     await process.StandardInput.WriteLineAsync("owner@example.invalid");
     await process.StandardInput.WriteLineAsync(password);
@@ -178,6 +278,13 @@ ProcessStartInfo HostProcess(string directory, string assembly)
     start.Environment["ASPNETCORE_ENVIRONMENT"] = "Production";
     start.Environment["DOTNET_ENVIRONMENT"] = "Production";
     start.Environment["ConnectionStrings__Portal"] = connection;
+    if (assembly == "DineFlow.Staff")
+    {
+        // Keep correlated exception stacks and SQL numbers in the runner's output.
+        start.Environment["Logging__LogLevel__Microsoft.AspNetCore.Hosting.Diagnostics"] = "Information";
+        start.Environment["Logging__LogLevel__Microsoft.AspNetCore.Server.Kestrel"] = "Warning";
+        start.Environment["Logging__LogLevel__Microsoft.EntityFrameworkCore.Database.Command"] = "Error";
+    }
     return start;
 }
 
@@ -211,10 +318,10 @@ StaffAccount Account(string email)
     account.PasswordHash = new PasswordHasher<StaffAccount>().HashPassword(account, password);
     return account;
 }
-HttpClient Client(int? port = null) => new(new HttpClientHandler
+HttpClient Client(int? port = null, CookieContainer? cookies = null) => new(new HttpClientHandler
 {
     AllowAutoRedirect = false,
-    CookieContainer = new CookieContainer(),
+    CookieContainer = cookies ?? new CookieContainer(),
     // This test connects only to localhost with the existing development certificate.
     ServerCertificateCustomValidationCallback = (request, certificate, chain, errors) =>
         request.RequestUri?.Host == "localhost"
@@ -236,6 +343,201 @@ void Check(bool condition, string description)
     if (!condition) throw new InvalidOperationException(description);
     Console.WriteLine("PASS " + description);
 }
+
+Task<HttpResponseMessage> AssignManager(HttpClient client, int branchId, int expectedId, int incomingId) =>
+    Post(client, "/Staff/Team", new()
+    {
+        ["branchId"] = branchId.ToString(),
+        ["expectedId"] = expectedId.ToString(),
+        ["incomingId"] = incomingId.ToString()
+    }, "/Staff/Team/AssignManager");
+
+async Task<(int Winner, int Loser)> CheckAppointmentRace(HttpClient ownerClient, int branchId)
+{
+    var candidateA = Account("manager-a@example.invalid");
+    var candidateB=Account("manager-b@example.invalid");
+    db.AddRange(candidateA,candidateB);
+    await db.SaveChangesAsync();
+    var race = await Task.WhenAll(
+        ObserveAppointment(candidateA.Id, () => AssignManager(ownerClient, branchId, 0, candidateA.Id)),
+        ObserveAppointment(candidateB.Id, () => AssignManager(ownerClient, branchId, 0, candidateB.Id)));
+    var activeManagers = await db.StaffBranches.AsNoTracking()
+        .Where(m => m.BranchId == branchId && m.IsActive && m.Role == "Manager")
+        .Select(m => m.StaffAccountId).OrderBy(id => id).ToListAsync();
+    foreach (var attempt in race)
+        Console.WriteLine($"Manager appointment branch {branchId}, candidate {attempt.CandidateId}: " +
+            $"HTTP {attempt.Status?.ToString() ?? "(no response)"}, redirect {attempt.Redirect ?? "(none)"}, " +
+            $"{attempt.ElapsedMs} ms, detail {attempt.Detail}");
+    Console.WriteLine($"Active Manager IDs after the race: [{string.Join(", ", activeManagers)}]");
+    var successful = race.Where(r => r.Status == 302 && r.Redirect == "/Staff/Team").ToArray();
+    Check(successful.Length == 1 &&
+        race.Count(r => r.Status == 409 && r.Detail == "The branch manager changed. Reload Team.") == 1 &&
+        activeManagers.SequenceEqual(successful.Select(r => r.CandidateId)),
+        "Exactly one competing Owner appointment succeeds and matches the saved Manager");
+    var winner = activeManagers.Single();
+    return (winner, winner == candidateA.Id ? candidateB.Id : candidateA.Id);
+}
+
+async Task CheckManagerIndexes()
+{
+    var count = await db.Database.SqlQueryRaw<int>("""
+        SELECT COUNT(*) AS [Value]
+        FROM sys.indexes i
+        JOIN sys.index_columns ic ON ic.object_id = i.object_id AND ic.index_id = i.index_id
+        JOIN sys.columns c ON c.object_id = ic.object_id AND c.column_id = ic.column_id
+        WHERE i.object_id = OBJECT_ID(N'dbo.StaffBranches') AND i.is_unique = 1
+          AND i.is_disabled = 0 AND i.has_filter = 1 AND ic.key_ordinal = 1
+          AND REPLACE(REPLACE(REPLACE(i.filter_definition, ' ', ''), '(', ''), ')', '')
+              = N'[IsActive]=1AND[Role]=N''Manager'''
+          AND ((i.name = N'IX_StaffBranches_BranchId' AND c.name = N'BranchId')
+            OR (i.name = N'IX_StaffBranches_StaffAccountId' AND c.name = N'StaffAccountId'))
+          AND NOT EXISTS (SELECT 1 FROM sys.index_columns extra
+              WHERE extra.object_id = i.object_id AND extra.index_id = i.index_id AND extra.key_ordinal > 1)
+        """).SingleAsync();
+    Check(count == 2, "Both filtered unique Manager indexes are applied and enabled");
+}
+
+static async Task<(int CandidateId, int? Status, string? Redirect, string Detail, long ElapsedMs)>
+    ObserveAppointment(int candidateId, Func<Task<HttpResponseMessage>> send)
+{
+    var elapsed = Stopwatch.StartNew();
+    try
+    {
+        using var response = await send();
+        var location = response.Headers.Location;
+        // Redirect query strings and arbitrary HTML may contain form or session data.
+        var redirect = location is null ? null : location.IsAbsoluteUri
+            ? location.AbsolutePath
+            : location.OriginalString.Split('?', '#')[0];
+        var detail = response.ReasonPhrase ?? "(no reason phrase)";
+        if (response.Content.Headers.ContentType?.MediaType == "text/plain")
+        {
+            using var reader = new StreamReader(await response.Content.ReadAsStreamAsync());
+            var buffer = new char[257];
+            var count = await reader.ReadBlockAsync(buffer.AsMemory());
+            var body = count <= 256 ? new string(buffer, 0, count).Trim() : "";
+            if (body is "The branch manager changed. Reload Team." or "Select an active branch." or
+                "Choose a different assignment." or "Choose an active employee." or
+                "This employee already manages a branch.")
+                detail = body;
+        }
+        return (candidateId, (int)response.StatusCode, redirect, detail, elapsed.ElapsedMilliseconds);
+    }
+    catch (HttpRequestException error)
+    {
+        return (candidateId, (int?)error.StatusCode, null, error.HttpRequestError.ToString(),
+            elapsed.ElapsedMilliseconds);
+    }
+    catch (OperationCanceledException)
+    {
+        return (candidateId, null, null, "Request timed out or was cancelled", elapsed.ElapsedMilliseconds);
+    }
+}
+async Task CheckBasketRestart()
+{
+    const string takeaway = "/Customer/Takeaway";
+    const string menu = takeaway + "/Menu";
+    const string basketCookie = "__Host-DineFlowBasket";
+    var cookies = new CookieContainer();
+    using var browser = Client(customerPort, cookies);
+    using var firstVisit = Client(customerPort);
+    Check(!(await firstVisit.GetStringAsync(takeaway)).Contains("Your basket is no longer available"),
+        "First visit shows ordinary branch selection");
+    Check((await firstVisit.GetAsync(menu)).StatusCode == HttpStatusCode.Redirect,
+        "Direct menu visit without a basket returns to branch selection");
+
+    async Task StartBasket()
+    {
+        using var branch = await Post(browser, takeaway, new() { ["bID"] = "bID5" }, takeaway + "/SelectBranch");
+        if (branch.StatusCode != HttpStatusCode.Redirect)
+            throw new InvalidOperationException("Could not select the test branch.");
+        Check(cookies.GetCookies(browser.BaseAddress!)[basketCookie] is { Secure: true, HttpOnly: true, Path: "/" },
+            "Branch selection creates a protected browser session");
+        using var language = await Post(browser, menu, new() { ["language"] = "en" }, takeaway + "/SetLanguage");
+        Check(language.StatusCode == HttpStatusCode.Redirect, "Test basket uses English");
+        using var quantity = await Post(browser, menu, new() { ["productId"] = "SG01", ["quantity"] = "1" }, takeaway + "/Quantity");
+        Check(quantity.StatusCode == HttpStatusCode.Redirect, "Test basket contains SG01");
+    }
+
+    async Task<string> ReviewBasket()
+    {
+        using var review = await Post(browser, menu, new(), takeaway + "/ReviewOrder");
+        var id = Regex.Match(await review.Content.ReadAsStringAsync(), "name=\"id\" type=\"hidden\" value=\"([^\"]+)").Groups[1].Value;
+        Check(review.IsSuccessStatusCode && Guid.TryParse(id, out _), "Basket review shows a valid checkout attempt");
+        return id;
+    }
+
+    static bool Recovers(HttpResponseMessage response) => response.StatusCode == HttpStatusCode.Redirect &&
+        response.Headers.Location?.OriginalString.Contains("basketLost=True", StringComparison.OrdinalIgnoreCase) == true;
+
+    await StartBasket();
+    var savedAttempt = await ReviewBasket();
+    using var placed = await Post(browser, menu, new() { ["id"] = savedAttempt }, takeaway + "/Place");
+    var confirmation = placed.Headers.Location?.OriginalString ?? throw new InvalidOperationException("Missing order confirmation.");
+    var saved = await db.Orders.AsNoTracking().SingleAsync(order => order.AttemptId == Guid.Parse(savedAttempt));
+    await StartBasket();
+    var openAttempt = await ReviewBasket();
+    var attemptRow = await db.CheckoutAttempts.AsNoTracking().SingleAsync(a => a.Id == Guid.Parse(openAttempt));
+    Check(await db.Branches.AnyAsync(b => b.Id == attemptRow.BranchId && b.BID == "bID5"), "Basket review retains Setapak");
+    using var quantityUpdate = await Post(browser, menu, new() { ["productId"] = "SG01", ["quantity"] = "2" }, takeaway + "/Quantity");
+    Check(quantityUpdate.StatusCode == HttpStatusCode.Redirect, "Basket quantity changed to two");
+    openAttempt = await ReviewBasket();
+    string ReadQuantity(string html) => Regex.Match(html, "name=\"productId\" value=\"SG01\"[^>]*>.*?name=\"quantity\"[^>]*value=\"([0-9]+)\"",
+        RegexOptions.Singleline).Groups[1].Value;
+    Check(ReadQuantity(await browser.GetStringAsync(menu)) == "2", "Refresh preserves SG01 quantity two");
+    using var languageSwitch = await Post(browser, menu, new() { ["language"] = "zh-Hans" }, takeaway + "/SetLanguage");
+    var switchedMenu = WebUtility.HtmlDecode(await browser.GetStringAsync(menu));
+    Check(languageSwitch.StatusCode == HttpStatusCode.Redirect && switchedMenu.Contains("外带菜单") &&
+        ReadQuantity(switchedMenu) == "2" && switchedMenu.Contains("RM 29.28") && await ReviewBasket() == openAttempt,
+        "Language switch preserves branch, product ID, quantity and price");
+    using var english = await Post(browser, menu, new() { ["language"] = "en" }, takeaway + "/SetLanguage");
+
+    staffServer!.Kill(true);
+    await staffServer.WaitForExitAsync();
+    staffServer.Dispose();
+    staffServer = StartServer(staffPublish, "DineFlow.Staff", staffPort);
+    using var staffProbe = Client();
+    await WaitForServer(staffProbe, staffServer);
+    Check(await ReviewBasket() == openAttempt, "Staff restart retains Customer basket");
+    Check((await browser.GetStringAsync(confirmation)).Contains("OD-" + saved.Id), "Saved order survives Staff restart");
+
+    customerServer!.Kill(true);
+    await customerServer.WaitForExitAsync();
+    customerServer.Dispose();
+    customerServer = StartServer(customerPublish, "DineFlow.Customer", customerPort);
+    await WaitForServer(browser, customerServer);
+    using var lostMenu = await browser.GetAsync(menu);
+    Check(Recovers(lostMenu) && (await browser.GetStringAsync(lostMenu.Headers.Location!)).Contains("Your basket is no longer available"),
+        "Customer restart clears unfinished basket and displays recovery");
+    var before = await db.Orders.CountAsync();
+    var linesBefore = await db.OrderLines.CountAsync();
+    using var lostPlace = await Post(browser, takeaway, new() { ["id"] = openAttempt }, takeaway + "/Place");
+    using var replay = await Post(browser, takeaway, new() { ["id"] = savedAttempt }, takeaway + "/Place");
+    Check(Recovers(lostPlace) && replay.Headers.Location?.OriginalString == confirmation &&
+        await db.Orders.CountAsync() == before && await db.OrderLines.CountAsync() == linesBefore,
+        "Lost checkout and repeated checkout add zero orders or lines and replay reopens original order");
+    using var switched = await Post(browser, confirmation, new() { ["language"] = "ms", ["returnUrl"] = confirmation }, takeaway + "/SetLanguage");
+    var translated = await browser.GetStringAsync(confirmation);
+    Check(switched.StatusCode == HttpStatusCode.Redirect && translated.Contains("Pesanan OD-" + saved.Id),
+        "Saved order remains accessible in Malay after Customer restart and basket loss");
+    await Post(browser, confirmation, new() { ["language"] = "en" }, takeaway + "/SetLanguage");
+
+    await StartBasket();
+    var jar = cookies.GetCookies(browser.BaseAddress!);
+    var session = jar[basketCookie] ?? throw new InvalidOperationException("Basket cookie missing.");
+    session.Expired = true;
+    using var expired = await browser.GetAsync(menu);
+    Check(Recovers(expired), "Expired browser session cookie returns to recovery");
+    cookies.Add(browser.BaseAddress!, new Cookie(basketCookie, "invalid", "/") { Secure = true });
+    using var invalid = await Post(browser, takeaway, new(), takeaway + "/ReviewOrder");
+    using var direct = await Post(browser, takeaway, new() { ["productId"] = "SG01", ["quantity"] = "1" }, takeaway + "/Quantity");
+    using var invalidPlace = await Post(browser, takeaway, new() { ["id"] = openAttempt }, takeaway + "/Place");
+    Check(Recovers(invalid) && Recovers(direct) && Recovers(invalidPlace) &&
+        await db.Orders.CountAsync() == before && await db.OrderLines.CountAsync() == linesBefore,
+        "Invalid or expired session and direct checkout recover with zero new Order or OrderLine rows");
+    Console.WriteLine($"Final row counts: Orders={before}, OrderLines={linesBefore}");
+}
+
 async Task CheckCatalog(HttpClient owner,HttpClient manager,HttpClient employee)
 {
     const string catalog="/Staff/Catalog";
@@ -245,6 +547,34 @@ async Task CheckCatalog(HttpClient owner,HttpClient manager,HttpClient employee)
     using var subang=Client(customerPort);
     await Post(setapak,"/Customer/Takeaway",new(){["bID"]="bID5"},"/Customer/Takeaway/SelectBranch");
     await Post(subang,"/Customer/Takeaway",new(){["bID"]="bID2"},"/Customer/Takeaway/SelectBranch");
+    var firstMenu=await setapak.GetStringAsync(menu);
+    Check(firstMenu.Contains("Choose your menu language") && !firstMenu.Contains("Egg tart ·"),
+        "First menu visit requires language confirmation before products render");
+    async Task<HttpResponseMessage> Choose(HttpClient client,string code) => await Post(client,menu,
+        new(){["language"]=code,["returnUrl"]="/Customer/Takeaway/Menu"},"/Customer/Takeaway/SetLanguage");
+    Check((await Choose(setapak,"invalid")).StatusCode==HttpStatusCode.BadRequest &&
+        (await setapak.GetStringAsync(menu)).Contains("Choose your menu language"),
+        "Unsupported language cannot set a preference");
+    var englishChoice=await Choose(setapak,"en");
+    Check(englishChoice.StatusCode==HttpStatusCode.Redirect &&
+        englishChoice.Headers.TryGetValues("Set-Cookie",out var languageCookies) &&
+        languageCookies.Any(c=>c.Contains("__Host-DineFlowLanguage=en") && c.Contains("secure",StringComparison.OrdinalIgnoreCase) &&
+            c.Contains("httponly",StringComparison.OrdinalIgnoreCase) && c.Contains("samesite=lax",StringComparison.OrdinalIgnoreCase) &&
+            !c.Contains("expires=",StringComparison.OrdinalIgnoreCase) && !c.Contains("max-age=",StringComparison.OrdinalIgnoreCase)) &&
+        (await Choose(subang,"en")).StatusCode==HttpStatusCode.Redirect &&
+        (await setapak.GetStringAsync(menu)).Contains("Egg tart"),
+        "Server-rendered language form sets a protected preference without JavaScript");
+    Check((await Choose(setapak,"ms")).StatusCode==HttpStatusCode.Redirect &&
+        (await setapak.GetStringAsync(menu)).Contains("Tart telur") &&
+        (await setapak.GetStringAsync(menu)).Contains("1 kotak berisi 6 tart telur"),
+        "Malay menu uses translated name, description and portion");
+    var chineseChoice=await Choose(setapak,"zh-Hans");
+    var chineseMenu=await setapak.GetStringAsync(menu);
+    chineseMenu=WebUtility.HtmlDecode(chineseMenu);
+    Check(chineseChoice.StatusCode==HttpStatusCode.Redirect &&
+        chineseMenu.Contains("蛋挞") && chineseMenu.Contains("1盒6个蛋挞"),
+        "Chinese menu uses translated name, description and portion");
+    await Choose(setapak,"en");
     var before=await db.Products.CountAsync();
     var form=new Dictionary<string,string>{["CategoryCode"]="beverages",["NameEn"]=tea,["NameMs"]="Teh",["NameZhHans"]="茶",
         ["DescriptionEn"]="Tea",["DescriptionMs"]="Teh",["DescriptionZhHans"]="茶",["Portion"]="One cup",["UnitsPerPack"]="1",["PriceMyr"]="5.00"};
@@ -284,6 +614,16 @@ async Task CheckCatalog(HttpClient owner,HttpClient manager,HttpClient employee)
     var branchId=(await db.Branches.SingleAsync(b=>b.BID=="bID5")).Id.ToString();
     async Task Visibility(bool visible) => await Post(owner,catalog,new(){["id"]=id,["branchId"]=branchId,["visible"]=visible.ToString()},catalog+"/SetVisibility");
     await Post(setapak,menu,new(){["productId"]=id,["quantity"]="1"},"/Customer/Takeaway/Quantity");
+    await Choose(setapak,"ms");
+    Check((await setapak.GetStringAsync(menu)).Contains("Teh") &&
+        (await setapak.GetStringAsync(menu)).Contains("value=\"1\"") &&
+        (await setapak.GetStringAsync(menu)).Contains("5.50"),
+        "Changing language preserves basket quantity, product and price");
+    await Choose(setapak,"zh-Hans");
+    Check(WebUtility.HtmlDecode(await setapak.GetStringAsync(menu)).Contains("茶") &&
+        (await setapak.GetStringAsync(menu)).Contains("value=\"1\""),
+        "Manual Chinese selection takes precedence over prior Malay choice");
+    await Choose(setapak,"en");
     async Task<string> Review() {
         var r=await Post(setapak,menu,new(),"/Customer/Takeaway/ReviewOrder");
         return Regex.Match(await r.Content.ReadAsStringAsync(),"name=\"id\" type=\"hidden\" value=\"([^\"]+)").Groups[1].Value;
@@ -293,6 +633,11 @@ async Task CheckCatalog(HttpClient owner,HttpClient manager,HttpClient employee)
     Check(Guid.TryParse(first,out _),"Customer reviewed basket");
     await Visibility(false); await Visibility(false);
     Check(!(await setapak.GetStringAsync(menu)).Contains(tea) && (await subang.GetStringAsync(menu)).Contains(tea),"Hide is branch scoped");
+    await Choose(setapak,"ms");
+    Check(!(await setapak.GetStringAsync(menu)).Contains("<h2>Teh</h2>") && (await subang.GetStringAsync(menu)).Contains(tea),"Hidden product stays hidden in Malay");
+    await Choose(setapak,"zh-Hans");
+    Check(!WebUtility.HtmlDecode(await setapak.GetStringAsync(menu)).Contains("<h2>茶</h2>") && (await subang.GetStringAsync(menu)).Contains(tea),"Hidden product stays hidden in Chinese");
+    await Choose(setapak,"en");
     Check((await Place(first)).StatusCode==HttpStatusCode.Conflict,"Hidden product cannot be ordered from stale review");
     await Visibility(true); await Visibility(true);
     Check((await setapak.GetStringAsync(menu)).Contains(tea),"Show restores Setapak menu");
@@ -356,6 +701,7 @@ async Task CheckCatalog(HttpClient owner,HttpClient manager,HttpClient employee)
     await db.SaveChangesAsync();
     using var newGuest=Client(customerPort);
     await Post(newGuest,"/Customer/Takeaway",new(){["bID"]=newBranch.BID},"/Customer/Takeaway/SelectBranch");
+    await Choose(newGuest,"en");
     Check((await newGuest.GetStringAsync(menu)).Contains(tea),"Newly activated branch shows shared product by default");
 
     form["NameEn"]="Concurrent sale fixture";
@@ -403,6 +749,14 @@ async Task CheckLegacyMigration()
     Check(await db.OrderLines.CountAsync()==2,"Rejected upgrade preserves original lines");
     // Remove only the deliberate failure fixture from this disposable database.
     await db.OrderLines.Where(l=>l.ProductId=="CHECK-UNKNOWN").ExecuteDeleteAsync();
+    await migrator.MigrateAsync("20261123000100_OrderAcknowledgement");
+    // Explicitly opt the disposable demo catalog into draft copy. Leave two
+    // records with reviewed fields to exercise preservation during upgrade.
+    await db.Database.ExecuteSqlRawAsync("""
+        UPDATE Products SET NameMs=N'', NameZhHans=N'', DescriptionMs=N'', DescriptionZhHans=N'';
+        UPDATE Products SET NameMs=NameEn, DescriptionMs=DescriptionEn WHERE Id=N'D01';
+        UPDATE Products SET NameZhHans=N'已审名称' WHERE Id=N'D02';
+        """);
     await migrator.MigrateAsync();
     var legacy=await db.OrderLines.AsNoTracking().SingleAsync();
     Check(await db.Orders.AsNoTracking().Where(o=>o.Id==legacy.OrderId).Select(o=>o.Status).SingleAsync()=="Received",
@@ -411,6 +765,21 @@ async Task CheckLegacyMigration()
         "Mapped historical ID and sale snapshots survived upgrade");
     Check(await db.Products.CountAsync()==58 && await db.Products.AnyAsync(p=>p.Id=="SG01" && p.UnitsPerPack==6) &&
         await db.Products.AnyAsync(p=>p.Id=="SG02" && p.UnitsPerPack==2),"58 legacy products retained including both tart packs");
+    Check(await db.Products.CountAsync(p=>p.DescriptionMs!="" && p.DescriptionZhHans!="")==58 &&
+        await db.Products.CountAsync(p=>p.Id=="SG01" && p.NameMs=="Tart telur" && p.NameZhHans=="蛋挞" && p.PriceMyr==29.28m)==1 &&
+        await db.Products.CountAsync(p=>p.Id=="SG02" && p.NameMs=="Tart telur (2 biji)" && p.NameZhHans=="双份蛋挞" && p.PriceMyr==9.81m)==1,
+        "All 58 imported products have draft translations without changing tart identities or prices");
+    var unchanged = await db.Products.AsNoTracking().SingleAsync(p=>p.Id=="D01");
+    var retainedName = await db.Products.AsNoTracking().SingleAsync(p=>p.Id=="D02");
+    Check(unchanged.NameMs==unchanged.NameEn && unchanged.DescriptionMs==unchanged.DescriptionEn,
+        "Migration preserves reviewed Malay copy identical to English");
+    Check(retainedName.NameZhHans=="已审名称" && retainedName.DescriptionZhHans.StartsWith("已审名称 · "),
+        "Draft description uses the retained Owner name");
+    await db.Database.ExecuteSqlRawAsync("UPDATE Products SET DescriptionZhHans=N'已审描述' WHERE Id=N'D02';");
+    await migrator.MigrateAsync("20261123000100_OrderAcknowledgement");
+    await migrator.MigrateAsync();
+    Check(await db.Products.AnyAsync(p=>p.Id=="D02" && p.DescriptionZhHans=="已审描述"),
+        "Rolling translation migration back and forward preserves later Owner edits");
 }
 
 

@@ -8,17 +8,19 @@ public record Basket(string Branch,Guid Revision,Dictionary<string,int> Items);
 public record Review(Guid AttemptId,string RecoveryCode,List<OrderLine> Lines);
 public class MenuCatalog(PortalDb db)
 {
-    public async Task<Dictionary<string,Product>> Read(string branchCode,HttpRequest request)
+    public async Task<Dictionary<string,Product>> Read(string branchCode,string language)
     {
         var rows = await db.Products.AsNoTracking().Where(p=>db.Branches.Any(b=>b.BID==branchCode && b.IsActive &&
             !db.BranchHiddenProducts.Any(h=>h.BranchId==b.Id && h.ProductId==p.Id))).OrderBy(p=>p.NameEn).ToListAsync();
-        var language = request.GetTypedHeaders().AcceptLanguage?.Where(l=>l.Quality.GetValueOrDefault(1)>0)
-            .OrderByDescending(l=>l.Quality.GetValueOrDefault(1)).Select(l=>l.Value.ToString().Split('-')[0].ToLowerInvariant())
-            .FirstOrDefault(l=>l is "ms" or "zh" or "en");
         return rows.ToDictionary(p=>p.Id,p=> new Product(p.Id,
-            language=="ms"?p.NameMs:language=="zh"?p.NameZhHans:p.NameEn,
-            language=="ms"?p.DescriptionMs:language=="zh"?p.DescriptionZhHans:p.DescriptionEn,
-            p.Portion,p.PriceMyr,Convert.ToHexString(p.Revision)));
+            Choose(p.NameEn,p.NameMs,p.NameZhHans,language),
+            Choose(p.DescriptionEn,p.DescriptionMs,p.DescriptionZhHans,language),
+            CustomerLanguage.Portion(p.Portion,language),p.PriceMyr,Convert.ToHexString(p.Revision)));
+    }
+    private static string Choose(string english,string malay,string chinese,string language)
+    {
+        var translated=language switch { "ms" => malay, "zh-Hans" => chinese, _ => english };
+        return string.IsNullOrWhiteSpace(translated) ? english : translated;
     }
     public static string Version(Basket basket,Dictionary<string,Product> products)
     {

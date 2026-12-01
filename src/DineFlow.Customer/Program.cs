@@ -6,7 +6,15 @@ builder.Services.AddControllersWithViews();
 
 builder.Services.AddDbContext<PortalDb>(o => o.UseSqlServer(builder.Configuration.GetConnectionString("Portal") ?? throw new InvalidOperationException("Configure ConnectionStrings:Portal for the Customer host.")));
 builder.Services.AddDistributedMemoryCache();
-builder.Services.AddSession(o => { o.Cookie.Name = "__Host-DineFlowBasket"; o.Cookie.SecurePolicy = CookieSecurePolicy.Always; o.IdleTimeout = TimeSpan.FromHours(5); });
+builder.Services.AddSession(options =>
+{
+    options.Cookie.Name = "__Host-DineFlowBasket";
+    options.Cookie.SecurePolicy = CookieSecurePolicy.Always;
+    options.Cookie.HttpOnly = true;
+    options.Cookie.SameSite = SameSiteMode.Lax;
+    options.Cookie.Path = "/";
+    options.IdleTimeout = TimeSpan.FromHours(5);
+});
 builder.Services.AddDataProtection();
 builder.Services.AddScoped<MenuCatalog>();
 var app = builder.Build();

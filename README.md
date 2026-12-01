@@ -85,3 +85,24 @@ Checkpoint and dated test evidence are in the [canonical progress record](<C:/Us
 ## Takeaway acknowledgement demo
 
 Run both hosts against the same designated demo database using a local `ConnectionStrings__Portal` override. Choose Setapak (bID5) in the Customer takeaway page, add one available item, review the basket and place the order. Keep the Customer browser session open and note the OD number on its confirmation, which initially shows Received. Sign in to the Staff host as Staff0 at branch 5, open Operations and accept that OD number. Refresh the original Customer confirmation to see Accepted. A repeated acceptance returns a conflict and leaves the order Accepted. The order number and saved lines remain the same. The guest confirmation requires its original private browser credential until expiry.
+
+## Customer menu language
+
+On the first Customer takeaway menu visit, choose English, Bahasa Melayu or 简体中文 before products load. The dialog suggests a language from the browser settings. Its server-rendered form also works without JavaScript. The visible language switcher keeps the current branch and active basket. The Customer host stores the validated preference in a Secure, HttpOnly, SameSite=Lax session cookie with Path=/. The preference survives refresh and server restarts while the browser retains the cookie.
+
+Run one Customer process for the assignment. Its in-memory basket survives refresh and a Staff restart. The Customer process can lose unfinished baskets on restart or after the five-hour session idle timeout. A lost checkout offers branch selection and creates no replacement order. Reopen a saved order from its original confirmation link in the same browser within the original five-hour guest-access deadline. Basket activity does not extend that deadline.
+
+The basket session cookie uses Secure, HttpOnly, SameSite=Lax and Path=/. With multiple Customer instances, sticky sessions keep requests on the assigned instance while it is available. Shared basket storage would require a distributed session provider such as Redis or SQL Server. This assignment setup requires no migration or ERD change.
+
+The shared catalog retains the 58 stable product IDs, prices, pack sizes and branch visibility. The translation migration fills blank Malay and Simplified Chinese fields for the demo IDs. It preserves all existing copy, including text identical to English. The legacy catalog seeded English into all language fields, so those existing entries retain their copy until the Owner reviews and saves replacements. Review the drafts in the migration, especially food names and ingredient implications. Missing translations fall back to English. Checkout captures the displayed name, portion and price on each saved order line, so a later language change does not rewrite historical orders. The confirmation keeps the original order number, total and status.
+# Fresh production database installation
+
+The default build excludes the draft CustomerCatalogTranslations migration. The eight historical migrations retain their IDs and original source. Development first-Owner setup still applies the historical demo seed. Production first-Owner setup requires the reviewed schema to be applied first.
+
+For a new, empty database, review and run `deployment/sql/fresh-production.sql` with SQL Server tooling. For example, replace `NewDineFlowDatabase` with the approved new target and use `sqlcmd -S '(localdb)\MSSQLLocalDB' -d NewDineFlowDatabase -E -b -i deployment/sql/fresh-production.sql`. The database must already exist and contain no user tables. The script runs in one transaction, creates the historical schema and history entries, and omits the demo catalog inserts. Existing databases require a separate upgrade review.
+
+Publish each production host with `dotnet publish src/DineFlow.Customer -c Release` and `dotnet publish src/DineFlow.Staff -c Release`. Supply the same approved `ConnectionStrings__Portal` and set `DOTNET_ENVIRONMENT=Production` before running the published Staff DLL with `--setup-owner`. One Owner and the five configured branches will exist, with zero products. Add approved products through Owner Catalog.
+
+To deliberately include the draft demo translation migration, publish both hosts and run PortalChecks with `-p:DemoCatalog=true`. This option is for demo verification. A build property applies at compilation, so use clean output directories when publishing different variants.
+
+Regenerate the reviewed SQL after a schema change with `dotnet run --project verification/PortalChecks -c Release -- --write-fresh-sql deployment/sql/fresh-production.sql`, inspect the diff, and run the focused test from the repository root with `dotnet run --project verification/PortalChecks -c Release -- CustomerPublishDirectory StaffPublishDirectory --fresh-install`. It uses a generated disposable LocalDB database and deletes it in its cleanup path.

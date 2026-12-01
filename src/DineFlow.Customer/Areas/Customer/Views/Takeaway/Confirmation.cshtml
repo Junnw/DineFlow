@@ -1,3 +1,5 @@
 @model DineFlow.Models.Order
-<h1>Order OD-@Model.Id</h1><p>Status: @Model.Status · Awaiting payment · RM @Model.Total.ToString("F2")</p>
-<a asp-action="Index">Start another takeaway order</a>
+@{ var text=DineFlow.Checkout.CustomerMenuText.For((string)ViewData["Language"]!); }
+@await Html.PartialAsync("_LanguageSwitcher")
+<h1>@text.Order OD-@Model.Id</h1><p>@text.Status: @(Model.Status == "Accepted" ? text.Accepted : text.Received) · @text.AwaitingPayment · RM @Model.Total.ToString("F2")</p>
+<a asp-action="Index">@text.StartAnother</a>
