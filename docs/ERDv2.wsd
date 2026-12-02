@@ -1,144 +1,111 @@
-@startuml ERDv2
-title DineFlow ERDv2 - Staff Portal and operational design
-hide circle
-skinparam linetype ortho
-entity "StaffAccount" as StaffAccount #DDEEDF {
-  * Id : int <<PK>>
-  * Email : string <<UQ>>
-  * PasswordHash : string
-  * IsActive : bool
-  * SecurityVersion : guid
+@startuml
+hide empty members
+skinparam shadowing false
+title DineFlow Entity Relationship Diagram
+entity Branch #DDEEDF {
+  Id PK
+  BID UQ
 }
-entity "Branch" as Branch #DDEEDF {
-  * Id : int <<PK>>
-  * Name : string
-  * IsActive : bool
+entity StaffAccount #DDEEDF {
+  Id PK
+  Email UQ
 }
-entity "StaffBranch" as StaffBranch #DDEEDF {
-  * StaffAccountId : int <<PK,FK>>
-  * BranchId : int <<PK,FK>>
-  * Role : Manager or Staff
-  * IsActive : bool
+entity StaffBranch #DDEEDF {
+  StaffAccountId PK/FK
+  BranchId PK/FK
+  active Manager filtered UQ on each independently
 }
-entity "OrganizationOwnership" as OrganizationOwnership #DDEEDF {
-  * Id : int <<PK>>
-  * OwnerStaffAccountId : int <<FK>>
+entity OrganizationOwnership #DDEEDF {
+  Id PK fixed by application
+  OwnerStaffAccountId FK
 }
-entity "StaffInvitation" as StaffInvitation #DDEEDF {
-  * Id : int <<PK>>
-  * Email : string
-  * TokenHash : string <<UQ>>
-  * Role : Manager or Staff
-  * BranchId : int <<FK>>
-  * IssuerId : int <<FK>>
-  * ExpiresAt : datetimeoffset
-  ConsumedAt : datetimeoffset
-  RevokedAt : datetimeoffset
+entity StaffInvitation #DDEEDF {
+  Id PK
+  BranchId FK
+  IssuerId FK
+  TokenHash UQ
 }
-entity "OwnershipTransfer" as OwnershipTransfer #DDEEDF {
-  * Id : int <<PK>>
-  * PreviousOwnerId : int (audit snapshot)
-  * TargetId : int <<FK>>
-  * TokenHash : string <<UQ>>
-  * ExpiresAt : datetimeoffset
-  ConsumedAt : datetimeoffset
+entity OwnershipTransfer #DDEEDF {
+  Id PK
+  TargetId FK
+  TokenHash UQ
+  PreviousOwnerId snapshot
 }
-entity "StaffAccessAudit" as StaffAccessAudit #DDEEDF {
-  * Id : long <<PK>>
-  ActorId : int (audit snapshot)
-  * Description : string
-  * At : datetimeoffset
+entity StaffAccessAudit #DDEEDF {
+  Id PK
+  ActorId snapshot (no FK)
 }
-entity "DiningTable" as DiningTable #FFF0CC {
-  * DiningTableId : int <<PK>>
-  * BranchId : int <<FK>>
-  * TableCode : string
-  * IsEnabled : bool
+entity CatalogProduct #DDEEDF {
+  Id PK
+  CategoryCode scalar
+  Revision rowversion
 }
-entity "DiningSession" as DiningSession #FFF0CC {
-  * DiningSessionId : int <<PK>>
-  * DiningTableId : int <<FK>>
-  * OpenedAtUtc : datetimeoffset
-  ClosedAtUtc : datetimeoffset
-  ClosedByStaffAccountId : int <<FK>>
+entity BranchHiddenProduct #DDEEDF {
+  ProductId PK/FK
+  BranchId PK/FK
 }
-entity "MenuCategory" as MenuCategory #FFF0CC {
-  * MenuCategoryId : int <<PK>>
-  * BranchId : int <<FK>>
-  * Name : string
+entity CheckoutAttempt #DDEEDF {
+  Id PK
+  BranchId FK
+  (GuestHash, Revision) UQ
+  RecoveryHash UQ
 }
-entity "MenuItem" as MenuItem #FFF0CC {
-  * MenuItemId : int <<PK>>
-  * MenuCategoryId : int <<FK>>
-  * Name : string
-  * PriceMyr : decimal(10,2)
-  * IsAvailable : bool
+entity Order #DDEEDF {
+  Id PK
+  AttemptId FK/UQ
+  Status Received or Accepted
 }
-entity "Order" as CustomerOrder #FFF0CC {
-  * OrderId : bigint <<PK>>
-  * BranchId : int <<FK>>
-  DiningSessionId : int <<FK>>
-  * OrderNumber : string <<UQ>>
-  * CheckoutRequestId : guid <<UQ>>
-  * OwnerTokenHash : binary(32)
-  * OwnerAccessExpiresAtUtc : datetimeoffset
-  * Mode : DineIn or Takeaway
-  * FulfillmentStatus : enum
-  * CreatedAtUtc : datetimeoffset
-  ReadyPublishedAtUtc : datetimeoffset
-  HandedOffAtUtc : datetimeoffset
+entity OrderLine #DDEEDF {
+  OrderId PK/FK
+  ProductId PK/FK
+  sale-time name, portion and price
 }
-entity "OrderLine" as OrderLine #FFF0CC {
-  * OrderId : bigint <<PK,FK>>
-  * MenuItemId : int <<PK,FK>>
-  * Quantity : int
-  * ItemNameSnapshot : string
-  * UnitPriceMyr : decimal(10,2)
+entity Payment #DDEEDF {
+  Id PK
+  OrderId FK
+  ResolvedByStaffAccountId optional FK
+  RequestKey and Reference UQ
+  filtered UQ per order for Pending and Confirmed
 }
-entity "Payment" as Payment #D5F5E3 {
-  * Id : bigint <<PK>>
-  * OrderId : bigint <<FK>>
-  * RequestKey : guid <<UQ>>
-  * Method : enum
-  * Status : enum
-  * AmountMyr : decimal(18,2)
-  * Currency : nvarchar(3)
-  * Reference : nvarchar(36) <<UQ>>
-  * CreatedAtUtc : datetimeoffset
-  ConfirmedAtUtc : datetimeoffset
-  ResolvedByStaffAccountId : int <<FK>>
+entity Shift #DDEEDF {
+  Id PK
+  EmployeeId FK
+  BranchId FK
 }
-StaffAccount ||--o{ StaffBranch
-Branch ||--o{ StaffBranch
-StaffAccount ||--o| OrganizationOwnership : current owner
+entity Attendance #DDEEDF {
+  ShiftId PK/FK
+}
+class "Customer guest / no account table" as Guest <<runtime>>
+class "DiningTable" as DiningTable <<planned>> #FFF0CC
+class "DiningSession" as DiningSession <<planned>> #FFF0CC
+Guest ..> CheckoutAttempt : protected ownership
+Branch ||--o{ StaffBranch : assignments
+StaffAccount ||--o{ StaffBranch : roles
+StaffAccount ||--o{ OrganizationOwnership : current owner; singleton in app
+Branch ||--o{ StaffInvitation : scopes
 StaffAccount ||--o{ StaffInvitation : issues
-Branch ||--o{ StaffInvitation : grants access within
-StaffAccount ||--o{ OwnershipTransfer : intended successor
-Branch ||--o{ DiningTable
-DiningTable ||--o{ DiningSession
-StaffAccount |o--o{ DiningSession : closes
-Branch ||--o{ MenuCategory
-MenuCategory ||--o{ MenuItem
-Branch ||--o{ CustomerOrder
-DiningSession |o--|{ CustomerOrder : dine-in only
-CustomerOrder ||--|{ OrderLine
-MenuItem ||--o{ OrderLine
-CustomerOrder ||--o{ Payment : attempts
+StaffAccount ||--o{ OwnershipTransfer : target
+Branch ||--o{ Shift : working branch
+StaffAccount ||--o{ Shift : employee
+Shift ||--o| Attendance : records
+Branch ||--o{ BranchHiddenProduct : hides
+CatalogProduct ||--o{ BranchHiddenProduct : visibility override
+Branch ||--o{ CheckoutAttempt : collection branch
+CheckoutAttempt ||--o| Order : commits
+Order ||--o{ OrderLine : checkout requires at least one
+CatalogProduct ||--o{ OrderLine : sale snapshot
+Order ||--o{ Payment : attempts
 StaffAccount |o--o{ Payment : confirms cash
-note right of Payment
-  One Pending and one Confirmed maximum per order
-  Restrictive foreign keys preserve history
+Branch ||..o{ DiningTable : planned
+DiningTable ||..o{ DiningSession : planned
+DiningSession |o..o{ Order : planned dine-in association
+note right of Order
+  Branch scope comes from CheckoutAttempt.
+  Received / Accepted is independent of PaymentStatus.
+  Dining lifecycle, readiness and handoff are planned.
 end note
-legend
-  Green entities are implemented in the shared database.
-  Amber entities are the planned operational schema.
-  Composite PK fields resolve staff/branch and order/item many-to-many.
-  Ownership has one fixed row after local initialization.
-  Invitations permit Manager and Staff, scoped to a branch.
-  StaffAccessAudit.ActorId and PreviousOwnerId preserve actor snapshots.
-  Session state derives from closure and its orders.
-  Table occupancy derives from an open session.
-  IsEnabled controls whether a table can be assigned.
-  Payment and readiness publication remain independent of fulfillment.
-endlegend
+note right of StaffBranch
+  One active Manager per branch and per account.
+  Staff and Manager are roles, with no separate Staff table.
+end note
 @enduml
