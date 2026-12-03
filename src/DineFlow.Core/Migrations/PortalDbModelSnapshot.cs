@@ -250,7 +250,7 @@ namespace DineFlow.Migrations
 
                     b.ToTable("Orders", t =>
                         {
-                            t.HasCheckConstraint("CK_Orders_Status", "[Status] IN (N'Received', N'Accepted')");
+                            t.HasCheckConstraint("CK_Orders_Status", "[Status] IN (N'AwaitingPayment', N'Received', N'Accepted', N'Ready', N'HandedOff')");
                         });
                 });
 

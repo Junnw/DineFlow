@@ -26,7 +26,7 @@ public sealed class PaymentsController(PortalDb db, PaymentService payments, IDa
             .SingleOrDefaultAsync(o => o.AttemptId == attemptId && o.Mode == "Takeaway" && o.Attempt.GuestHash == hash);
         if (order is null) return (404, null, hash);
         if (order.Attempt.GuestExpiresAtUtc <= DateTimeOffset.UtcNow) return (401, null, hash);
-        return order.Status == "Accepted" ? (200, order, hash) : (409, null, hash);
+        return (200, order, hash);
     }
 
     [HttpGet]
@@ -39,6 +39,7 @@ public sealed class PaymentsController(PortalDb db, PaymentService payments, IDa
             .ThenByDescending(p => p.Id).FirstOrDefaultAsync();
         if (current?.Status == PaymentStatus.Confirmed)
             return RedirectToAction(nameof(Receipt), new { attemptId });
+        if (order.Status != OrderStatus.AwaitingPayment) return Conflict();
         ViewBag.Order = order;
         ViewBag.SimulationEnabled = SimulationEnabled;
         ViewBag.RequestToken = Requests.Protect(JsonSerializer.Serialize(new PaymentRequest(attemptId, hash, Guid.NewGuid())));

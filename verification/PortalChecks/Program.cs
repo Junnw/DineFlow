@@ -29,10 +29,12 @@ if (args.Length == 2 && args[0] == "--write-fresh-sql")
     return;
 }
 var freshOnly = args.Length == 3 && args[2] == "--fresh-install";
+var freshCumulative = args.Length == 3 && args[2] == "--fresh-cumulative";
+const string fulfillmentMigration = "20261203000100_GateTakeawayFulfillmentOnPayment";
 var basketOnly = args.Length == 3 && args[2] == "--session-basket";
 var paymentOnly = args.Length == 3 && args[2] == "--m09";
 var managerOnly = args.Length == 3 && args[2] == "--manager-race";
-if (args.Length != 2 && !managerOnly && !freshOnly && !basketOnly && !paymentOnly)
+if (args.Length != 2 && !managerOnly && !freshOnly && !freshCumulative && !basketOnly && !paymentOnly)
     throw new ArgumentException("Pass Customer and Staff publish directories, optionally followed by --manager-race, --session-basket, --fresh-install or --m09.");
 
 var customerPublish = Path.GetFullPath(args[0]);
@@ -71,7 +73,7 @@ try
         Console.WriteLine("Approach 1 session-basket verification passed.");
         return;
     }
-    if (freshOnly)
+    if (freshOnly || freshCumulative)
     {
         Console.WriteLine($"Disposable database: {database}");
         Check(await BootstrapOwner() != 0, "Production bootstrap rejects unapplied schema");
@@ -105,12 +107,13 @@ try
             if (!string.IsNullOrWhiteSpace(batch))
                 await db.Database.ExecuteSqlRawAsync(batch);
         await db.Database.CloseConnectionAsync();
+        await db.Database.MigrateAsync(fulfillmentMigration);
         Check(await BootstrapOwner() == 0, "Production first Owner initialized");
         Check(await BootstrapOwner() != 0, "Repeated setup rejected");
         var migrations = (await db.Database.GetAppliedMigrationsAsync()).ToArray();
         foreach (var migration in migrations) Console.WriteLine("Migration: " + migration);
-        Check(migrations.Length == 9 && migrations[^2] == productionBaseline && migrations[^1] == paymentsMigration,
-            "Eight historical migrations and the forward M09 migration applied");
+        Check(migrations.Length == 10 && migrations[^3] == productionBaseline && migrations[^2] == paymentsMigration && migrations[^1] == fulfillmentMigration,
+            "Eight historical migrations plus M09 and fulfillment applied");
         Check(db.Database.GetMigrations().SequenceEqual(migrations), "Production artifact matches applied migrations");
         await CheckManagerIndexes();
         Check(await db.Ownerships.CountAsync() == 1 && await db.StaffAccounts.CountAsync() == 1,
@@ -125,7 +128,14 @@ try
         await Post(emptyCustomer, "/Customer/Takeaway/Menu", new(){["language"]="en"}, "/Customer/Takeaway/SetLanguage");
         var emptyMenuHtml = await emptyCustomer.GetStringAsync("/Customer/Takeaway/Menu");
         Check(emptyMenuHtml.Contains("Takeaway menu") && !emptyMenuHtml.Contains("name=\"productId\""), "Empty Customer menu loads");
-        return;
+        if (freshOnly) return;
+        customerServer.Kill(true);
+        await customerServer.WaitForExitAsync();
+        customerServer.Dispose();
+        customerServer = null;
+        db.Products.Add(new CatalogProduct { Id = "SG01", CategoryCode = "signature", NameEn = "Egg tart",
+            NameMs = "Tart telur", NameZhHans = "蛋挞", Portion = "1 box of 6 egg tarts", UnitsPerPack = 6, PriceMyr = 29.28m });
+        await db.SaveChangesAsync();
     }
     if (managerOnly)
     {
@@ -142,8 +152,11 @@ try
         return;
     }
 
-    await CheckLegacyMigration();
-    Check(await BootstrapOwner() == 0, "Staff CLI bootstraps first Owner");
+    if (!freshCumulative)
+    {
+        await CheckLegacyMigration();
+        Check(await BootstrapOwner() == 0, "Staff CLI bootstraps first Owner");
+    }
     Check(await BootstrapOwner() != 0, "Staff CLI rejects a second bootstrap");
     Check(await db.Ownerships.CountAsync() == 1, "Exactly one Owner exists");
     Check((await db.Database.GetPendingMigrationsAsync()).Count() == 0, "Shared migration history is current");
@@ -228,9 +241,19 @@ try
     var acceptManager=new Dictionary<string,string>{["Email"]=inviteEmail,["Token"]=managerToken,["Password"]=password};
     var blocked=await Post(inviteClient,"/Staff/Access/Accept",acceptManager);
     Check((await blocked.Content.ReadAsStringAsync()).Contains("branch manager changed") && !await db.StaffAccounts.AnyAsync(a=>a.Email==inviteEmail.ToUpper()),"Occupied branch rejects Manager invitation without creating account");
-    await Assign(third,winner,0);
-    var accepted=await Post(inviteClient,"/Staff/Access/Accept",acceptManager);
-    Check(accepted.StatusCode==HttpStatusCode.Redirect && await ManagerAt(third)!=0,"Unconsumed Manager invitation accepted after vacancy");
+    var vacancy = await Assign(third, winner, 0);
+    Check(vacancy.StatusCode == HttpStatusCode.Redirect && await ManagerAt(third) == 0,
+        $"Manager invitation fixture reopened vacancy (HTTP {(int)vacancy.StatusCode})");
+    var accepted = await Post(inviteClient, "/Staff/Access/Accept", acceptManager);
+    var assignedAfterInvitation = await ManagerAt(third);
+    if (accepted.StatusCode != HttpStatusCode.Redirect)
+    {
+        var validation = Regex.Match(await accepted.Content.ReadAsStringAsync(),
+            "validation-summary-errors[^>]*>.*?</ul>", RegexOptions.Singleline).Value;
+        Console.WriteLine($"Manager invitation retry HTTP {(int)accepted.StatusCode}, active Manager {assignedAfterInvitation}, {validation}");
+    }
+    Check(accepted.StatusCode == HttpStatusCode.Redirect && assignedAfterInvitation != 0,
+        "Unconsumed Manager invitation accepted after vacancy");
     response = await Post(ownerClient, "/Staff/Ownership", new() { ["targetId"]=manager.Id.ToString(), ["password"]=password }, "/Staff/Ownership/Transfer");
     var transferHtml = await response.Content.ReadAsStringAsync();
     var transferCode = Regex.Match(transferHtml, "id=\"transfer-code\"[^>]*value=\"([^\"]+)\"").Groups[1].Value;
@@ -242,6 +265,7 @@ try
     await db.SaveChangesAsync();
     Check((await staffClient.GetAsync("/Staff")).StatusCode == HttpStatusCode.Redirect, "Suspension invalidates existing cookie");
     await CheckBasketRestart();
+    await CheckPayments();
     Console.WriteLine("All portal checks passed.");
 }
 finally
@@ -267,7 +291,7 @@ async Task<int> BootstrapOwner()
     var start = HostProcess(staffPublish, "DineFlow.Staff");
     start.ArgumentList.Add("--setup-owner");
     start.RedirectStandardInput = true;
-    if (!freshOnly)
+    if (!freshOnly && !freshCumulative)
     {
         start.Environment["ASPNETCORE_ENVIRONMENT"] = "Development";
         start.Environment["DOTNET_ENVIRONMENT"] = "Development";
@@ -283,7 +307,7 @@ async Task<int> BootstrapOwner()
 Process StartServer(string directory, string assembly, int port)
 {
     var start = HostProcess(directory, assembly);
-    if (paymentOnly && assembly == "DineFlow.Customer")
+    if (assembly == "DineFlow.Customer")
         start.Environment["Payments__EnableDemoSimulation"] = "true";
     start.Environment["ASPNETCORE_URLS"] = $"https://localhost:{port}";
     return Process.Start(start)!;
@@ -465,7 +489,10 @@ async Task CheckPayments()
         new StaffBranch { StaffAccount = cashier, Branch = setapak, Role = "Staff" },
         new StaffBranch { StaffAccount = otherStaff, Branch = other, Role = "Staff" });
     await db.SaveChangesAsync();
-    await StartHosts();
+    if (staffServer is null || customerServer is null) await StartHosts();
+    var originalPaymentCount = await db.Payments.CountAsync();
+    var originalOrderCount = await db.Orders.CountAsync();
+    var originalLineCount = await db.OrderLines.CountAsync();
     using var guest = Client(customerPort);
     using var staff = Client();
     using var wrongBranch = Client();
@@ -495,12 +522,12 @@ async Task CheckPayments()
         var attempt = Field(await review.Content.ReadAsStringAsync(), "id");
         using var placed = await Post(guest, takeaway + "/Menu", new() { ["id"] = attempt }, takeaway + "/Place");
         var order = await db.Orders.AsNoTracking().Include(o => o.Lines).SingleAsync(o => o.AttemptId == Guid.Parse(attempt));
-        Check(order.Status == "Received" && (await guest.GetStringAsync(placed.Headers.Location!)).Contains($"OD-{order.Id}"),
+        Check(order.Status == OrderStatus.AwaitingPayment && (await guest.GetStringAsync(placed.Headers.Location!)).Contains($"OD-{order.Id}"),
             "Order number and snapshot exist before payment");
-        Check((await guest.GetAsync(Page(order))).StatusCode == HttpStatusCode.Conflict, "Payment requires Staff acceptance");
+        Check((await guest.GetAsync(Page(order))).StatusCode == HttpStatusCode.OK, "AwaitingPayment permits payment");
         using var accepted = await Post(staff, operations, new() { ["id"] = order.Id.ToString(), ["branchId"] = setapak.Id.ToString() },
             operations + "/Accept");
-        Check(accepted.StatusCode == HttpStatusCode.Redirect, "Same-branch Staff accepted takeaway order");
+        Check(accepted.StatusCode == HttpStatusCode.Conflict, "Unpaid order cannot be accepted");
         return order;
     }
 
@@ -532,7 +559,7 @@ async Task CheckPayments()
         var saved = await db.Orders.AsNoTracking().Include(o => o.Lines).SingleAsync(o => o.Id == order.Id);
         string Snapshot(Order value) => System.Text.Json.JsonSerializer.Serialize(value.Lines.OrderBy(l => l.ProductId));
         var html = WebUtility.HtmlDecode(await guest.GetStringAsync(Receipt(order)));
-        Check(saved.Status == "Accepted" && saved.Total == order.Total && Snapshot(saved) == Snapshot(order) &&
+        Check(saved.Status == OrderStatus.Received && saved.Total == order.Total && Snapshot(saved) == Snapshot(order) &&
             confirmed.Method == method && confirmed.AmountMyr == order.Total && confirmed.Currency == order.Currency &&
             confirmed.ConfirmedAtUtc.HasValue && html.Contains(confirmed.Reference) && html.Contains($"OD-{order.Id}") &&
             saved.Lines.All(line => html.Contains(line.Name) && html.Contains(line.UnitPrice.ToString("F2"))),
@@ -544,7 +571,7 @@ async Task CheckPayments()
     var tampered = await StartForm(cashOrder, PaymentMethod.Cash);
     tampered["amountMyr"] = "0.01";
     using var badAmount = await Post(guest, Page(cashOrder), tampered, customerPayment + "/Start");
-    Check(badAmount.StatusCode == HttpStatusCode.BadRequest && !await db.Payments.AnyAsync(), "Tampered amount saves no payment");
+    Check(badAmount.StatusCode == HttpStatusCode.BadRequest && await db.Payments.CountAsync() == originalPaymentCount, "Tampered amount saves no payment");
     var cash = await Start(cashOrder, PaymentMethod.Cash);
     Check((await guest.GetStringAsync(Page(cashOrder))).Contains("Awaiting cash confirmation.") &&
         (await Simulate(cashOrder, cash, "Success")).StatusCode == HttpStatusCode.Conflict, "Cash waits for Staff");
@@ -562,8 +589,8 @@ async Task CheckPayments()
     var declined = await Start(cardOrder, PaymentMethod.CardSimulation);
     Check((await Simulate(cardOrder, declined, "Failure")).StatusCode == HttpStatusCode.Redirect &&
         await db.Payments.AnyAsync(p => p.Id == declined.Id && p.Status == PaymentStatus.Failed) &&
-        await db.Orders.AnyAsync(o => o.Id == cardOrder.Id && o.Status == "Accepted") &&
-        (await guest.GetAsync(Receipt(cardOrder))).StatusCode == HttpStatusCode.Redirect, "Card decline leaves order Accepted and no receipt");
+        await db.Orders.AnyAsync(o => o.Id == cardOrder.Id && o.Status == OrderStatus.AwaitingPayment) &&
+        (await guest.GetAsync(Receipt(cardOrder))).StatusCode == HttpStatusCode.Redirect, "Card decline leaves order AwaitingPayment and no receipt");
     var card = await Start(cardOrder, PaymentMethod.CardSimulation);
     Check((await Confirm(staff, cardOrder, card)).StatusCode == HttpStatusCode.Conflict &&
         (await Simulate(cardOrder, card, "Success")).StatusCode == HttpStatusCode.Redirect, "Only simulator confirms Card");
@@ -599,7 +626,8 @@ async Task CheckPayments()
     var refreshed = await CheckReceipt(gatewayOrder, PaymentMethod.GatewaySimulation);
     Check(refreshed.Reference == paidGateway.Reference && refreshed.ConfirmedAtUtc == paidGateway.ConfirmedAtUtc,
         "Receipt refresh after both hosts restart retains reference and confirmation time");
-    Check(await db.Payments.CountAsync() == 5 && await db.Orders.CountAsync() == 4 && await db.OrderLines.CountAsync() == 4,
+    Check(await db.Payments.CountAsync() == originalPaymentCount + 5 && await db.Orders.CountAsync() == originalOrderCount + 4 &&
+        await db.OrderLines.CountAsync() == originalLineCount + 4,
         "Final counts: three confirmed, one failed, one cancelled, four original orders and lines");
 }
 
@@ -819,48 +847,77 @@ async Task CheckCatalog(HttpClient owner,HttpClient manager,HttpClient employee)
     var saved=await db.Orders.AsNoTracking().SingleAsync(o=>o.AttemptId==Guid.Parse(second));
     var operations="/Staff/Operations";
     var selected=operations+"?branchId="+branchId;
-    Check(saved.Status=="Received" && (await employee.GetStringAsync(operations)).Contains("OD-"+saved.Id) &&
-        (await manager.GetStringAsync(operations)).Contains("OD-"+saved.Id),"Staff and Manager see received Setapak order");
-    Check((await owner.GetStringAsync(operations)).Contains("Select an active branch") &&
-        (await owner.GetStringAsync(selected)).Contains("OD-"+saved.Id),"Owner selects branch to see order");
-    Check((await manager.GetAsync(operations+"?branchId="+(await db.Branches.SingleAsync(b=>b.BID=="bID2")).Id)).StatusCode==HttpStatusCode.Redirect &&
-        (await employee.GetAsync(operations+"?branchId="+(await db.Branches.SingleAsync(b=>b.BID=="bID2")).Id)).StatusCode==HttpStatusCode.Redirect,
-        "Manager and Staff cannot read another branch queue");
-    using var stranger=Client(customerPort);
-    Check((await stranger.GetAsync("/Customer/Takeaway/Confirmation?id="+second)).StatusCode==HttpStatusCode.Unauthorized,
-        "Different guest cannot read saved order");
-    var orderConfirmation="/Customer/Takeaway/Confirmation?id="+second;
-    Check((await setapak.GetStringAsync(orderConfirmation)).Contains("Received"),"Guest confirmation shows Received");
-    var noAcceptToken=await employee.PostAsync(operations+"/Accept",new FormUrlEncodedContent(new Dictionary<string,string>{["id"]=saved.Id.ToString(),["branchId"]=branchId}));
-    Check(noAcceptToken.StatusCode==HttpStatusCode.BadRequest && await db.Orders.Where(o=>o.Id==saved.Id).Select(o=>o.Status).SingleAsync()=="Received",
-        "Invalid antiforgery leaves order Received");
-    var cross=await Post(employee,operations,new(){["id"]=saved.Id.ToString(),["branchId"]=(await db.Branches.SingleAsync(b=>b.BID=="bID2")).Id.ToString()},operations+"/Accept");
-    Check(cross.StatusCode==HttpStatusCode.Redirect && await db.Orders.Where(o=>o.Id==saved.Id).Select(o=>o.Status).SingleAsync()=="Received",
-        "Cross-branch acceptance leaves order untouched");
-    Task<HttpResponseMessage> Accept(HttpClient client)=>Post(client,operations,new(){["id"]=saved.Id.ToString(),["branchId"]=branchId},operations+"/Accept");
-    var accepts=await Task.WhenAll(Accept(employee),Accept(manager));
-    Check(accepts.Count(r=>r.StatusCode==HttpStatusCode.Redirect)==1 && accepts.Count(r=>r.StatusCode==HttpStatusCode.Conflict)==1 &&
-        await db.Orders.Where(o=>o.Id==saved.Id).Select(o=>o.Status).SingleAsync()=="Accepted",
-        "Concurrent Manager and Staff accepts produce one transition");
-    async Task<Order> ReceivedFixture()
+    var oid = "OD-" + saved.Id;
+    var orderConfirmation = "/Customer/Takeaway/Confirmation?id=" + second;
+    var paymentPage = "/Customer/Payments?attemptId=" + second;
+    Check(saved.Status == OrderStatus.AwaitingPayment &&
+        !(await employee.GetStringAsync(operations)).Contains(oid) &&
+        !(await manager.GetStringAsync(operations)).Contains(oid) &&
+        !(await owner.GetStringAsync(selected)).Contains(oid), "Unpaid order excluded from all queues");
+    using var stranger = Client(customerPort);
+    Check((await stranger.GetAsync(orderConfirmation)).StatusCode == HttpStatusCode.Unauthorized, "Missing guest denied");
+
+    var requestToken = WebUtility.HtmlDecode(Regex.Match(await setapak.GetStringAsync(paymentPage),
+        "name=\"requestToken\"[^>]*value=\"([^\"]+)\"").Groups[1].Value);
+    using var pending = await Post(setapak, paymentPage,
+        new() { ["attemptId"] = second, ["method"] = "Cash", ["requestToken"] = requestToken }, "/Customer/Payments/Start");
+    Check(pending.StatusCode == HttpStatusCode.Redirect, "Cash attempt starts before fulfillment");
+    var cash = await db.Payments.AsNoTracking().SingleAsync(p => p.OrderId == saved.Id);
+    Task<HttpResponseMessage> Move(HttpClient actor, string action, string branch) =>
+        Post(actor, actor == owner ? selected : operations,
+            new() { ["id"] = saved.Id.ToString(), ["branchId"] = branch }, operations + "/" + action);
+    Task<string> Status() => db.Orders.Where(o => o.Id == saved.Id).Select(o => o.Status).SingleAsync();
+    Check((await Move(employee, "Accept", branchId)).StatusCode == HttpStatusCode.Conflict &&
+        (await Move(manager, "MarkReady", branchId)).StatusCode == HttpStatusCode.Conflict &&
+        await Status() == OrderStatus.AwaitingPayment, "Unpaid acceptance and preparation rejected");
+    var releaseRace = await Task.WhenAll(
+        Post(employee, "/Staff/Payments", new()
+            { ["orderId"] = saved.Id.ToString(), ["paymentId"] = cash.Id.ToString() }, "/Staff/Payments/ConfirmCash"),
+        Move(owner, "HandOff", branchId));
+    Check(releaseRace[0].StatusCode == HttpStatusCode.Redirect && releaseRace[1].StatusCode == HttpStatusCode.Conflict &&
+        await Status() == OrderStatus.Received, "Cash confirmation racing premature handoff releases without handing off");
+    Check((await employee.GetStringAsync(operations)).Contains(oid) &&
+        (await manager.GetStringAsync(operations)).Contains(oid) &&
+        (await owner.GetStringAsync(selected)).Contains(oid), "Paid Received enters authorized queues");
+
+    var wrongId = (await db.Branches.SingleAsync(b => b.BID == "bID2")).Id.ToString();
+    Check((await Move(manager, "Accept", wrongId)).StatusCode == HttpStatusCode.NotFound &&
+        (await Move(employee, "Accept", wrongId)).StatusCode == HttpStatusCode.NotFound &&
+        await Status() == OrderStatus.Received, "Cross-branch transitions denied without writes");
+    using var viewer = Client();
+    var restricted = Account("fulfillment-viewer@example.invalid");
+    db.StaffBranches.Add(new StaffBranch { StaffAccount = restricted, BranchId = int.Parse(branchId), Role = "Viewer" });
+    await db.SaveChangesAsync();
+    await Login(viewer, restricted.Email, int.Parse(branchId));
+    var deniedRole = await Post(viewer, "/Staff/Access",
+        new() { ["id"] = saved.Id.ToString(), ["branchId"] = branchId }, operations + "/Accept");
+    Check(deniedRole.StatusCode == HttpStatusCode.Redirect && deniedRole.Headers.Location?.ToString().Contains("/Denied") == true &&
+        await Status() == OrderStatus.Received, "Unauthorized role denied without writes");
+    var noTokenPost = await employee.PostAsync(operations + "/Accept",
+        new FormUrlEncodedContent(new Dictionary<string,string> { ["id"] = saved.Id.ToString(), ["branchId"] = branchId }));
+    Check(noTokenPost.StatusCode == HttpStatusCode.BadRequest && await Status() == OrderStatus.Received,
+        "Missing antiforgery leaves Received");
+
+    async Task Race(string action, HttpClient first, HttpClient secondActor, string target)
     {
-        var attempt=new CheckoutAttempt { Id=Guid.NewGuid(), Revision=Guid.NewGuid(), BranchId=int.Parse(branchId),
-            GuestHash=Guid.NewGuid().ToString("N"), RequestHash="fixture", RecoveryHash=Guid.NewGuid().ToString("N"),
-            CatalogVersion="fixture", CreatedAtUtc=DateTimeOffset.UtcNow, GuestExpiresAtUtc=DateTimeOffset.UtcNow.AddHours(1), State=AttemptState.Committed };
-        var fixture=new Order { Attempt=attempt, CreatedAtUtc=DateTimeOffset.UtcNow, Status="Received", Total=1m };
-        db.Orders.Add(fixture);
-        await db.SaveChangesAsync();
-        return fixture;
+        var outcomes = await Task.WhenAll(Move(first, action, branchId), Move(secondActor, action, branchId));
+        Check(outcomes.All(response => response.StatusCode == HttpStatusCode.Redirect) && await Status() == target,
+            $"Concurrent {action}: success and idempotent retry reach {target}");
     }
-    var managerOrder=await ReceivedFixture();
-    var ownerOrder=await ReceivedFixture();
-    Check((await Post(manager,operations,new(){["id"]=managerOrder.Id.ToString(),["branchId"]=branchId},operations+"/Accept")).StatusCode==HttpStatusCode.Redirect &&
-        (await Post(owner,operations,new(){["id"]=ownerOrder.Id.ToString(),["branchId"]=branchId},operations+"/Accept")).StatusCode==HttpStatusCode.Redirect &&
-        await db.Orders.CountAsync(o=>o.Id==managerOrder.Id && o.Status=="Accepted")==1 &&
-        await db.Orders.CountAsync(o=>o.Id==ownerOrder.Id && o.Status=="Accepted")==1,
-        "Manager and Owner independently accept authorized branch orders");
-    Check((await Accept(owner)).StatusCode==HttpStatusCode.Conflict && (await setapak.GetStringAsync(orderConfirmation)).Contains("Accepted"),
-        "Repeated accept is rejected and same guest sees Accepted after refresh");
+    await Race("Accept", manager, employee, OrderStatus.Accepted);
+    await Post(setapak, orderConfirmation, new() { ["language"] = "ms", ["returnUrl"] = orderConfirmation }, "/Customer/Takeaway/SetLanguage");
+    Check(WebUtility.HtmlDecode(await setapak.GetStringAsync(orderConfirmation)).Contains("Pesanan anda telah diterima oleh cawangan."),
+        "Malay confirmation renders Accepted");
+    await Race("MarkReady", manager, employee, OrderStatus.Ready);
+    await Post(setapak, orderConfirmation, new() { ["language"] = "zh-Hans", ["returnUrl"] = orderConfirmation }, "/Customer/Takeaway/SetLanguage");
+    Check(WebUtility.HtmlDecode(await setapak.GetStringAsync(orderConfirmation)).Contains("可取餐"),
+        "Simplified Chinese confirmation renders Ready");
+    Check((await Move(manager, "Accept", branchId)).StatusCode == HttpStatusCode.Conflict, "Stale acceptance rejected");
+    await Race("HandOff", owner, manager, OrderStatus.HandedOff);
+    await Post(setapak, orderConfirmation, new() { ["language"] = "en", ["returnUrl"] = orderConfirmation }, "/Customer/Takeaway/SetLanguage");
+    Check((await setapak.GetStringAsync(orderConfirmation)).Contains("Order collected.") &&
+        await db.Payments.CountAsync(p => p.OrderId == saved.Id && p.Status == PaymentStatus.Confirmed) == 1,
+        "English handoff confirmation retains one confirmed payment");
     await Post(owner,delete,new(){["id"]=id},catalog+"/Delete");
     var line=await db.OrderLines.AsNoTracking().SingleAsync(x=>x.ProductId==id);
     Check(await Count()==1 && line.Name==tea && line.UnitPrice==6.75m && line.Quantity==1 && line.Portion=="One cup","Sold product and snapshots protected");
@@ -927,10 +984,8 @@ async Task CheckLegacyMigration()
         UPDATE Products SET NameMs=NameEn, DescriptionMs=DescriptionEn WHERE Id=N'D01';
         UPDATE Products SET NameZhHans=N'已审名称' WHERE Id=N'D02';
         """);
-    await migrator.MigrateAsync();
+    await migrator.MigrateAsync(paymentsMigration);
     var legacy=await db.OrderLines.AsNoTracking().SingleAsync();
-    Check(await db.Orders.AsNoTracking().Where(o=>o.Id==legacy.OrderId).Select(o=>o.Status).SingleAsync()=="Received",
-        "Existing takeaway order gains Received without changing its identity");
     Check(legacy.ProductId=="SG01" && legacy.Name=="Original tart" && legacy.Portion=="Legacy pack" && legacy.UnitPrice==1 && legacy.Quantity==1,
         "Mapped historical ID and sale snapshots survived upgrade");
     Check(await db.Products.CountAsync()==58 && await db.Products.AnyAsync(p=>p.Id=="SG01" && p.UnitsPerPack==6) &&
@@ -948,6 +1003,8 @@ async Task CheckLegacyMigration()
     await db.Database.ExecuteSqlRawAsync("UPDATE Products SET DescriptionZhHans=N'已审描述' WHERE Id=N'D02';");
     await migrator.MigrateAsync("20261123000100_OrderAcknowledgement");
     await migrator.MigrateAsync();
+    Check(await db.Orders.AsNoTracking().Where(o=>o.Id==legacy.OrderId).Select(o=>o.Status).SingleAsync()==OrderStatus.AwaitingPayment,
+        "Existing unpaid takeaway order moves to AwaitingPayment without changing its identity");
     Check(await db.Products.AnyAsync(p=>p.Id=="D02" && p.DescriptionZhHans=="已审描述"),
         "Rolling translation migration back and forward preserves later Owner edits");
 }

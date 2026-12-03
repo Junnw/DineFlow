@@ -134,7 +134,7 @@ public class TakeawayController(PortalDb db, MenuCatalog catalog, IDataProtectio
         var version = MenuCatalog.Version(b,products);
         if(a.State!=AttemptState.Open || b.Revision!=a.Revision || a.RequestHash!=Fingerprint(b,version) || !await db.Branches.AnyAsync(x=>x.Id==a.BranchId && x.BID==b.Branch && x.IsActive)) return Conflict("Review your current basket.");
         var lines=Lines(b,products);
-        var order=new Order {AttemptId=id,CreatedAtUtc=DateTimeOffset.UtcNow,Status="Received",Lines=lines,Total=lines.Sum(l=>l.UnitPrice*l.Quantity)};
+        var order=new Order {AttemptId=id,CreatedAtUtc=DateTimeOffset.UtcNow,Lines=lines,Total=lines.Sum(l=>l.UnitPrice*l.Quantity)};
         db.Orders.Add(order); a.State=AttemptState.Committed;
         try {
             await db.SaveChangesAsync();
@@ -150,8 +150,16 @@ public class TakeawayController(PortalDb db, MenuCatalog catalog, IDataProtectio
     {
         var g=Visitor(); if(g is null) return Unauthorized();
         var owner=Hash(g.Secret);
-        var o=await db.Orders.AsNoTracking().SingleOrDefaultAsync(o=>o.AttemptId==id && o.Attempt.GuestHash==owner && o.Attempt.GuestExpiresAtUtc>DateTimeOffset.UtcNow);
+        var order = await db.Orders.AsNoTracking().Include(o => o.Lines).Include(o => o.Attempt.Branch)
+            .SingleOrDefaultAsync(o => o.AttemptId == id && o.Attempt.GuestHash == owner);
+        if (order is null) return NotFound();
+        if (order.Attempt.GuestExpiresAtUtc <= DateTimeOffset.UtcNow) return Unauthorized();
+
         ViewData["Language"] = LanguageCode;
-        return o is null ? NotFound() : View(o);
+        ViewData["Payment"] = await db.Payments.AsNoTracking().Where(p => p.OrderId == order.Id)
+            .OrderByDescending(p => p.Status == PaymentStatus.Confirmed || p.Status == PaymentStatus.Pending)
+            .ThenByDescending(p => p.Id).FirstOrDefaultAsync();
+        Response.Headers.CacheControl = "no-store";
+        return View(order);
     }
 }

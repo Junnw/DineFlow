@@ -15,6 +15,8 @@ public sealed class PaymentService(PortalDb db)
     public Task<PaymentResult> Start(long orderId, Guid key, PaymentMethod method, string guestHash) =>
         Change(orderId, guestHash, null, async order =>
         {
+            if (!Enum.IsDefined(method)) return new(400);
+
             var previous = await db.Payments.SingleOrDefaultAsync(p => p.OrderId == orderId && p.RequestKey == key);
             if (previous is not null)
                 return previous.Method == method ? new(200, previous) : new(409);
@@ -23,6 +25,8 @@ public sealed class PaymentService(PortalDb db)
                 p.OrderId == orderId && (p.Status == PaymentStatus.Pending || p.Status == PaymentStatus.Confirmed));
             if (current is not null)
                 return current.Status == PaymentStatus.Confirmed || current.Method == method ? new(200, current) : new(409);
+
+            if (order.Status != OrderStatus.AwaitingPayment) return new(409);
 
             var payment = new Payment
             {
@@ -39,11 +43,23 @@ public sealed class PaymentService(PortalDb db)
         {
             var payment = await db.Payments.SingleOrDefaultAsync(p => p.OrderId == orderId && p.Id == paymentId);
             if (payment is null) return new(404);
-            if ((staffId is not null) != (payment.Method == PaymentMethod.Cash)) return new(409);
+            if (!Enum.IsDefined(payment.Method) || !Enum.IsDefined(result) ||
+                payment.AmountMyr != order.Total || payment.Currency != order.Currency) return new(409);
+            if (payment.Method == PaymentMethod.Cash
+                ? staffId is null || branchId is null || guestHash is not null || result != DemoResult.Success || cancelOnly
+                : staffId is not null || guestHash is null) return new(409);
+            if (staffId is int actor && branchId is int branch &&
+                !await db.StaffAccounts.AnyAsync(a => a.Id == actor && a.IsActive &&
+                    db.Branches.Any(b => b.Id == branch && b.IsActive) &&
+                    (db.Ownerships.Any(o => o.OwnerStaffAccountId == actor) ||
+                     db.StaffBranches.Any(m => m.StaffAccountId == actor && m.BranchId == branch &&
+                         m.IsActive && (m.Role == "Staff" || m.Role == "Manager")))))
+                return new(404);
+
             if (payment.Method == PaymentMethod.CardSimulation &&
                 !cancelOnly && result is not (DemoResult.Success or DemoResult.Failure)) return new(409);
             if (payment.Status == PaymentStatus.Confirmed) return cancelOnly ? new(409) : new(200, payment);
-            if (payment.Status != PaymentStatus.Pending || payment.AmountMyr != order.Total || payment.Currency != order.Currency)
+            if (payment.Status != PaymentStatus.Pending || order.Status != OrderStatus.AwaitingPayment)
                 return new(409);
 
             payment.Status = result switch
@@ -55,6 +71,7 @@ public sealed class PaymentService(PortalDb db)
             };
             if (payment.Status == PaymentStatus.Confirmed)
             {
+                order.Status = OrderStatus.Received;
                 payment.ConfirmedAtUtc = DateTimeOffset.UtcNow;
                 payment.ResolvedByStaffAccountId = staffId;
             }
@@ -74,7 +91,7 @@ public sealed class PaymentService(PortalDb db)
             if (guestHash is not null && order.Attempt.GuestHash != guestHash) return new(404);
             if (guestHash is not null && order.Attempt.GuestExpiresAtUtc <= DateTimeOffset.UtcNow) return new(401);
             if (branchId is int branch && order.Attempt.BranchId != branch) return new(404);
-            if (order.Status != "Accepted" || order.Total <= 0 || order.Currency != "MYR") return new(409);
+            if (order.Total <= 0 || order.Currency != "MYR") return new(409);
 
             var result = await mutation(order);
             if (result.Status == 200)

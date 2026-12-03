@@ -1,3 +1,4 @@
+using System.Data;
 using System.Security.Claims;
 using DineFlow.Models;
 using DineFlow.Security;
@@ -7,7 +8,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace DineFlow.Areas.Staff.Controllers;
 
-[Area("Staff"), Authorize(Roles = "Owner,Manager,Staff"), AutoValidateAntiforgeryToken]
+[Area("Staff"), Authorize(Roles = "Owner,Manager,Staff"), RequireHttps, AutoValidateAntiforgeryToken]
 public class OperationsController(PortalDb db, PortalSecurity security) : Controller
 {
     private int Actor => int.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
@@ -34,24 +35,51 @@ public class OperationsController(PortalDb db, PortalSecurity security) : Contro
         ViewBag.BranchId = branchId.Value;
         var orders = await db.Orders.AsNoTracking().Include(o => o.Lines)
             .Where(o => o.Mode == "Takeaway" && o.Attempt.BranchId == branchId &&
-                (o.Status == "Received" || o.Status == "Accepted"))
+                o.Status != OrderStatus.AwaitingPayment &&
+                db.Payments.Any(p => p.OrderId == o.Id && p.Status == PaymentStatus.Confirmed))
             .OrderByDescending(o => o.CreatedAtUtc).ToListAsync();
         return View(orders);
     }
 
     [HttpPost]
-    public async Task<IActionResult> Accept(long id, int branchId)
+    public Task<IActionResult> Accept(long id, int branchId) =>
+        Transition(id, branchId, OrderStatus.Received, OrderStatus.Accepted);
+
+    [HttpPost]
+    public Task<IActionResult> MarkReady(long id, int branchId) =>
+        Transition(id, branchId, OrderStatus.Accepted, OrderStatus.Ready);
+
+    [HttpPost]
+    public Task<IActionResult> HandOff(long id, int branchId) =>
+        Transition(id, branchId, OrderStatus.Ready, OrderStatus.HandedOff);
+
+    private async Task<IActionResult> Transition(long id, int branchId, string expected, string target)
     {
-        if (!await CanWorkAt(branchId)) return Forbid();
-        var order = await db.Orders.AsNoTracking()
-            .Where(o => o.Id == id && o.Mode == "Takeaway")
-            .Select(o => new { o.Attempt.BranchId }).SingleOrDefaultAsync();
-        if (order is null) return NotFound();
-        if (order.BranchId != branchId) return NotFound();
-        var changed = await db.Orders.Where(o => o.Id == id && o.Attempt.BranchId == branchId && o.Status == "Received")
-            .ExecuteUpdateAsync(setters => setters.SetProperty(o => o.Status, "Accepted"));
-        if (changed == 0) return Conflict("This order has already been accepted.");
-        TempData["Info"] = $"Order OD-{id} accepted.";
+        if (!ModelState.IsValid || id <= 0 || branchId <= 0) return BadRequest();
+        await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
+        if (!await CanWorkAt(branchId)) return NotFound();
+
+        var order = await db.Orders.FromSqlInterpolated(
+            $"SELECT * FROM dbo.Orders WITH (UPDLOCK, HOLDLOCK) WHERE Id = {id}")
+            .Include(o => o.Attempt).SingleOrDefaultAsync();
+        if (order is null || order.Mode != "Takeaway" || order.Attempt.BranchId != branchId)
+            return NotFound();
+
+        if (!await db.Payments.AnyAsync(p => p.OrderId == id && p.Status == PaymentStatus.Confirmed))
+            return Conflict("Confirm payment before changing fulfillment status.");
+        if (order.Status != target && order.Status != expected)
+            return Conflict($"Order OD-{id} is {order.Status}. Refresh the queue and try again.");
+
+        if (order.Status == target)
+            TempData["Info"] = $"Order OD-{id} was already marked {target}.";
+        else
+        {
+            order.Status = target;
+            await db.SaveChangesAsync();
+            TempData["Info"] = $"Order OD-{id} is now {target}.";
+        }
+
+        await tx.CommitAsync();
         return RedirectToAction(nameof(Index), new { branchId });
     }
 }

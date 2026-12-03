@@ -36,7 +36,8 @@ public sealed class PaymentsController(PortalDb db, PortalSecurity security, Pay
         if (branchId is null || !await CanWorkAt(branchId.Value)) return NotFound();
         ViewBag.BranchId = branchId;
         var orders = await db.Orders.AsNoTracking().Where(o => o.Attempt.BranchId == branchId &&
-            o.Mode == "Takeaway" && o.Status == "Accepted").OrderByDescending(o => o.Id).ToListAsync();
+            o.Mode == "Takeaway" && (o.Status == OrderStatus.AwaitingPayment ||
+                db.Payments.Any(p => p.OrderId == o.Id && p.Status == PaymentStatus.Confirmed))).OrderByDescending(o => o.Id).ToListAsync();
         var ids = orders.Select(o => o.Id).ToArray();
         var attempts = await db.Payments.AsNoTracking().Where(p => ids.Contains(p.OrderId)).ToListAsync();
         ViewBag.Payments = attempts.GroupBy(p => p.OrderId).ToDictionary(g => g.Key,
@@ -54,6 +55,8 @@ public sealed class PaymentsController(PortalDb db, PortalSecurity security, Pay
             Request.Query.Count != 0) return BadRequest();
         var branch = await OrderBranch(orderId);
         if (branch is null || !await CanWorkAt(branch.Value)) return NotFound();
+        if (!int.TryParse(User.FindFirstValue("branch"), out var workingBranch) || workingBranch != branch.Value)
+            return NotFound();
         var result = await payments.Resolve(orderId, paymentId, DemoResult.Success, null, Actor, branch.Value);
         return result.Status == 200 ? RedirectToAction(nameof(Receipt), new { orderId }) : StatusCode(result.Status);
     }

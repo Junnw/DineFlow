@@ -1,9 +1,51 @@
-@model DineFlow.Models.Order
-@{ var text=DineFlow.Checkout.CustomerMenuText.For((string)ViewData["Language"]!); }
+@using DineFlow.Models
+@model Order
+@{
+    var language = (string)ViewData["Language"]!;
+    var text = DineFlow.Checkout.CustomerMenuText.For(language);
+    string Local(string english, string malay, string chinese) => language switch
+    {
+        "ms" => malay,
+        "zh-Hans" => chinese,
+        _ => english
+    };
+    var fulfillment = Model.Status switch
+    {
+        OrderStatus.AwaitingPayment => Local("Awaiting payment. Pay to send your order to the branch.", "Menunggu bayaran. Bayar untuk menghantar pesanan ke cawangan.", "等待付款。付款后订单将发送至门店。"),
+        OrderStatus.Received => Local("Received. The branch has your order.", "Diterima. Cawangan telah menerima pesanan anda.", "已收到。门店已收到您的订单。"),
+        OrderStatus.Accepted => Local("Accepted. The branch accepted your order.", "Pesanan anda telah diterima oleh cawangan.", "已接单。门店已接受您的订单。"),
+        OrderStatus.Ready => Local("Ready for collection at", "Sedia diambil di", "可取餐，门店：") + " " + Model.Attempt.Branch.Name,
+        OrderStatus.HandedOff => Local("Order collected.", "Pesanan telah diambil.", "订单已取餐。"),
+        _ => Model.Status
+    };
+    var payment = ViewData["Payment"] as Payment;
+    var paymentText = payment?.Status switch
+    {
+        PaymentStatus.Confirmed => Local("Paid", "Dibayar", "已付款"),
+        PaymentStatus.Pending when payment.Method == PaymentMethod.Cash => Local("Awaiting cash confirmation", "Menunggu pengesahan tunai", "等待确认现金付款"),
+        PaymentStatus.Pending => Local("Pending", "Dalam proses", "处理中"),
+        PaymentStatus.Failed => Local("Failed", "Gagal", "付款失败"),
+        PaymentStatus.Cancelled => Local("Cancelled", "Dibatalkan", "已取消"),
+        _ => Local("Unpaid", "Belum dibayar", "未付款")
+    };
+}
 @await Html.PartialAsync("_LanguageSwitcher")
-<h1>@text.Order OD-@Model.Id</h1><p>@text.Status: @(Model.Status == "Accepted" ? text.Accepted : text.Received) · RM @Model.Total.ToString("F2")</p>
-@if (Model.Status == "Accepted")
+<h1>@text.Order OD-@Model.Id</h1>
+<p>@text.Status: @fulfillment</p>
+<p>@Local("Payment", "Bayaran", "付款"): @paymentText</p>
+<ul>
+    @foreach (var line in Model.Lines.OrderBy(l => l.ProductId))
+    {
+        <li>@line.Quantity × @line.Name · @line.Portion · @Model.Currency @line.UnitPrice.ToString("F2")</li>
+    }
+</ul>
+<p>@Local("Total", "Jumlah", "总计"): @Model.Currency @Model.Total.ToString("F2")</p>
+@if (payment?.Status == PaymentStatus.Confirmed)
 {
-    <p><a asp-controller="Payments" asp-action="Index" asp-route-attemptId="@Model.AttemptId">Payment and receipt</a></p>
+    <p><a asp-controller="Payments" asp-action="Receipt" asp-route-attemptId="@Model.AttemptId">@Local("View receipt", "Lihat resit", "查看收据")</a></p>
+}
+else if (Model.Status == OrderStatus.AwaitingPayment)
+{
+    <p><a asp-controller="Payments" asp-action="Index" asp-route-attemptId="@Model.AttemptId">@Local("Payment and receipt", "Bayaran dan resit", "付款和收据")</a></p>
 }
 <a asp-action="Index">@text.StartAnother</a>

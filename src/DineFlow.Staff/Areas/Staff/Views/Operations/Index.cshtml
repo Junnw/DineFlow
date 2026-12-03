@@ -1,6 +1,11 @@
+@using DineFlow.Models
 @model List<DineFlow.Models.Order>
 @{ ViewData["Title"] = "Takeaway orders"; }
 <h1>Takeaway orders</h1>
+@if (TempData["Info"] is string message)
+{
+    <p role="status">@message</p>
+}
 @if (User.IsInRole("Owner"))
 {
     <form method="get">
@@ -31,12 +36,19 @@ else if (Model.Count == 0)
         {
             <p>@line.Quantity × @line.Name · @line.Portion</p>
         }
-        @if (order.Status == "Received")
+        @{ var action = order.Status switch
         {
-            <form asp-action="Accept" method="post">
+            OrderStatus.Received => ("Accept", "Accept order"),
+            OrderStatus.Accepted => ("MarkReady", "Mark ready"),
+            OrderStatus.Ready => ("HandOff", "Confirm handoff"),
+            _ => ("", "")
+        }; }
+        @if (action.Item1.Length > 0)
+        {
+            <form asp-action="@action.Item1" method="post">
                 <input type="hidden" name="id" value="@order.Id" />
                 <input type="hidden" name="branchId" value="@ViewBag.BranchId" />
-                <button>Accept order</button>
+                <button>@action.Item2</button>
             </form>
         }
     </section>
